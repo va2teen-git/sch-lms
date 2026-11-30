@@ -1,39 +1,58 @@
 import type { AudioMood } from './types.ts';
+import { HotlineAudioDsp, type SfxCue } from './audio-dsp.ts';
+import {
+  CASSETTE_TRACKS,
+  getTrackById,
+  getTrackForLevel,
+  resolveBarContext,
+  type CassetteTrack,
+  type CassetteTrackId,
+  type SynthMoodKey,
+  type TrackSectionKind,
+} from './audio-tracks.ts';
 
-export type SfxCue =
-  | 'step'
-  | 'paint'
-  | 'key'
-  | 'terminal_ok'
-  | 'door_breach'
-  | 'strike'
-  | 'dash'
-  | 'alarm'
-  | 'victory'
-  | 'error';
+export type { SfxCue, CassetteTrackId, TrackSectionKind, CassetteTrack };
+export { CASSETTE_TRACKS };
 
 export interface AudioSynthState {
   mood: AudioMood;
   muted: boolean;
   initialized: boolean;
   lastSfx: SfxCue | null;
+  trackId: CassetteTrackId;
+  trackTitle: string;
+  trackIndex: number;
+  trackCount: number;
+  bpm: number;
+  bar: number;
+  section: TrackSectionKind;
+  terminalMuffled: boolean;
+  tension: number;
 }
 
 const STORAGE_MUTE_KEY = 'hotline_kumir_muted';
 
 export class HotlineAudioSynth {
   private ctx: AudioContext | null = null;
-  private masterGain: GainNode | null = null;
+  private readonly dsp = new HotlineAudioDsp();
+  private readonly audioContextFactory?: () => AudioContext;
+
   private mood: AudioMood = 'SILENT';
   private muted: boolean;
   private lastSfx: SfxCue | null = null;
 
+  private trackIndex = 0;
+  private manualTrackPinned = false;
+  private barIndex = 0;
+  private stepInBar = 0;
+  private terminalMuffled = false;
+  private tension = 0;
+
   private schedulerId: ReturnType<typeof setInterval> | null = null;
   private nextNoteTime = 0;
-  private stepIndex = 0;
-  private noiseBuffer: AudioBuffer | null = null;
 
-  constructor(forceMute = false) {
+  constructor(forceMute = false, audioContextFactory?: () => AudioContext) {
+    this.audioContextFactory = audioContextFactory;
     let savedMute = false;
     if (typeof localStorage !== 'undefined') {
       savedMute = localStorage.getItem(STORAGE_MUTE_KEY) === '1';
@@ -52,12 +71,47 @@ export class HotlineAudioSynth {
     }
   }
 
+  private getCurrentTrack(): CassetteTrack {
+    return CASSETTE_TRACKS[this.trackIndex] || CASSETTE_TRACKS[0];
+  }
+
+  private getActiveBpm(): number {
+    const track = this.getCurrentTrack();
+    if (this.mood === 'COMBAT') return Math.round(track.baseBpm * track.combatBpmMult);
+    if (this.mood === 'ALERT') {
+      const tensionBoost = 1 + this.tension * 0.03;
+      return Math.round(track.baseBpm * track.alertBpmMult * tensionBoost);
+    }
+    return track.baseBpm;
+  }
+
+  private getMoodKey(): SynthMoodKey {
+    if (this.mood === 'COMBAT') return 'combat';
+    if (this.mood === 'ALERT') return 'alert';
+    return 'stealth';
+  }
+
+  getTracks(): CassetteTrack[] {
+    return CASSETTE_TRACKS;
+  }
+
   getAudioState(): AudioSynthState {
+    const track = this.getCurrentTrack();
+    const ctx = resolveBarContext(track, this.barIndex);
     return {
       mood: this.mood,
       muted: this.muted,
       initialized: this.ctx !== null,
       lastSfx: this.lastSfx,
+      trackId: track.id,
+      trackTitle: track.fullLabel,
+      trackIndex: this.trackIndex,
+      trackCount: CASSETTE_TRACKS.length,
+      bpm: this.getActiveBpm(),
+      bar: this.barIndex,
+      section: ctx.section,
+      terminalMuffled: this.terminalMuffled,
+      tension: this.tension,
     };
   }
 
@@ -70,8 +124,9 @@ export class HotlineAudioSynth {
     if (typeof localStorage !== 'undefined') {
       localStorage.setItem(STORAGE_MUTE_KEY, muted ? '1' : '0');
     }
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(muted ? 0 : 0.24, this.ctx.currentTime, 0.05);
+    this.dsp.setMasterMuted(muted);
+    if (!muted && this.mood !== 'SILENT') {
+      this.unlock();
     }
   }
 
@@ -81,89 +136,154 @@ export class HotlineAudioSynth {
   }
 
   unlock(): void {
-    if (this.muted || typeof window === 'undefined') return;
-    const AudioCtxClass =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtxClass) return;
-
+    if (this.muted) return;
     if (!this.ctx) {
-      this.ctx = new AudioCtxClass();
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : 0.24;
-      this.masterGain.connect(this.ctx.destination);
-      this.noiseBuffer = this.createNoiseBuffer(this.ctx);
+      if (this.audioContextFactory) {
+        this.ctx = this.audioContextFactory();
+      } else if (typeof window !== 'undefined') {
+        const AudioCtxClass =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+        if (!AudioCtxClass) return;
+        this.ctx = new AudioCtxClass();
+      } else {
+        return;
+      }
+
+      this.dsp.init(this.ctx, this.muted);
+      const track = this.getCurrentTrack();
+      this.dsp.syncDelayTempo(this.getActiveBpm());
+      this.dsp.setDelayFeedback(track.timbre.delayFeedback);
+      this.updateMixFilter();
     }
+
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume().catch(() => {});
     }
     this.ensureSequencerRunning();
   }
 
+  syncLevelTrack(levelId: number): void {
+    if (this.manualTrackPinned) return;
+    const target = getTrackForLevel(levelId);
+    const idx = CASSETTE_TRACKS.findIndex((t) => t.id === target.id);
+    if (idx >= 0 && idx !== this.trackIndex) {
+      this.selectTrack(idx, false);
+    }
+  }
+
+  selectTrack(trackIdOrIndex: CassetteTrackId | number, manual = true): void {
+    let idx = 0;
+    if (typeof trackIdOrIndex === 'number') {
+      idx = ((Math.floor(trackIdOrIndex) % CASSETTE_TRACKS.length) + CASSETTE_TRACKS.length) % CASSETTE_TRACKS.length;
+    } else {
+      const target = getTrackById(trackIdOrIndex);
+      idx = Math.max(0, CASSETTE_TRACKS.findIndex((t) => t.id === target.id));
+    }
+
+    this.trackIndex = idx;
+    this.barIndex = 0;
+    this.stepInBar = 0;
+    this.manualTrackPinned = manual;
+
+    const track = this.getCurrentTrack();
+    if (this.ctx) {
+      this.dsp.syncDelayTempo(this.getActiveBpm());
+      this.dsp.setDelayFeedback(track.timbre.delayFeedback);
+      this.updateMixFilter();
+      this.nextNoteTime = Math.max(this.nextNoteTime, this.ctx.currentTime + 0.04);
+      if (manual && !this.muted) {
+        this.playSfx('cassette');
+      }
+    }
+  }
+
+  nextTrack(): CassetteTrack {
+    const nextIdx = (this.trackIndex + 1) % CASSETTE_TRACKS.length;
+    this.selectTrack(nextIdx, true);
+    if (!this.muted) {
+      this.unlock();
+    }
+    return this.getCurrentTrack();
+  }
+
   setMood(nextMood: AudioMood): void {
     if (this.mood === nextMood) return;
+    const prevMood = this.mood;
     this.mood = nextMood;
+
     if (nextMood === 'SILENT') {
       this.stopSequencer();
-    } else if (this.ctx && !this.muted) {
+      return;
+    }
+
+    if (this.ctx && !this.muted) {
+      this.dsp.syncDelayTempo(this.getActiveBpm());
+      this.updateMixFilter();
+
+      const escalated =
+        (prevMood === 'STEALTH' && (nextMood === 'ALERT' || nextMood === 'COMBAT')) ||
+        (prevMood === 'ALERT' && nextMood === 'COMBAT');
+      if (escalated) {
+        this.dsp.triggerCrash(this.ctx.currentTime + 0.02, 0.22);
+      }
       this.ensureSequencerRunning();
+    }
+  }
+
+  setTerminalMuffled(muffled: boolean): void {
+    if (this.terminalMuffled === muffled) return;
+    this.terminalMuffled = muffled;
+    this.updateMixFilter();
+  }
+
+  setTension(value: number): void {
+    const clamped = Math.max(0, Math.min(1, Number.isFinite(value) ? value : 0));
+    if (Math.abs(this.tension - clamped) < 0.01) return;
+    this.tension = clamped;
+    this.updateMixFilter();
+  }
+
+  triggerTapeStop(): void {
+    if (!this.muted && this.ctx) {
+      this.dsp.triggerTapeStop();
     }
   }
 
   playSfx(cue: SfxCue): void {
     this.lastSfx = cue;
-    if (this.muted || !this.ctx || !this.masterGain) return;
-    const now = this.ctx.currentTime;
-
-    switch (cue) {
-      case 'step':
-        this.triggerTone(140, 85, 0.06, 'triangle', 0.16, now);
-        break;
-      case 'paint':
-        this.triggerTone(520, 880, 0.14, 'sine', 0.2, now);
-        break;
-      case 'key':
-        this.triggerTone(920, 760, 0.035, 'square', 0.08, now);
-        break;
-      case 'terminal_ok':
-        this.triggerTone(440, 440, 0.08, 'triangle', 0.18, now);
-        this.triggerTone(660, 880, 0.14, 'triangle', 0.22, now + 0.08);
-        break;
-      case 'door_breach':
-        this.triggerNoiseBurst(0.22, 650, 0.45, now);
-        this.triggerTone(120, 38, 0.24, 'sawtooth', 0.4, now);
-        break;
-      case 'strike':
-        this.triggerNoiseBurst(0.14, 1200, 0.35, now);
-        this.triggerTone(220, 62, 0.16, 'sawtooth', 0.35, now);
-        break;
-      case 'dash':
-        this.triggerNoiseBurst(0.11, 2200, 0.22, now);
-        this.triggerTone(340, 720, 0.11, 'sine', 0.18, now);
-        break;
-      case 'alarm':
-        this.triggerTone(320, 220, 0.18, 'sawtooth', 0.2, now);
-        this.triggerTone(260, 195, 0.18, 'sawtooth', 0.2, now + 0.19);
-        break;
-      case 'victory':
-        this.triggerTone(261.6, 261.6, 0.15, 'triangle', 0.24, now);
-        this.triggerTone(329.6, 329.6, 0.15, 'triangle', 0.24, now + 0.1);
-        this.triggerTone(392.0, 392.0, 0.22, 'triangle', 0.26, now + 0.2);
-        this.triggerTone(523.2, 523.2, 0.35, 'triangle', 0.28, now + 0.32);
-        break;
-      case 'error':
-        this.triggerTone(190, 95, 0.2, 'sawtooth', 0.26, now);
-        break;
-    }
+    if (this.muted || !this.ctx) return;
+    this.dsp.playSfx(cue);
   }
 
   dispose(): void {
     this.stopSequencer();
+    this.dsp.dispose();
     if (this.ctx) {
       void this.ctx.close().catch(() => {});
       this.ctx = null;
-      this.masterGain = null;
     }
+  }
+
+  /**
+   * Deterministic hook for unit tests to schedule a bar/step into an injected AudioContext.
+   */
+  scheduleStepForTest(bar: number, step: number, whenSec: number): void {
+    if (!this.ctx) return;
+    const prevBar = this.barIndex;
+    this.barIndex = bar;
+    this.scheduleStep(bar, step, whenSec);
+    this.barIndex = prevBar;
+  }
+
+  private updateMixFilter(): void {
+    if (!this.ctx) return;
+    if (this.terminalMuffled) {
+      this.dsp.setFilterTarget(880, 1.3, 0.08);
+      return;
+    }
+    const baseOpen = this.mood === 'COMBAT' ? 18000 : this.mood === 'ALERT' ? 14500 + this.tension * 3500 : 12500;
+    this.dsp.setFilterTarget(baseOpen, 0.9, 0.12);
   }
 
   private ensureSequencerRunning(): void {
@@ -171,12 +291,19 @@ export class HotlineAudioSynth {
     this.nextNoteTime = this.ctx.currentTime + 0.05;
     this.schedulerId = setInterval(() => {
       if (!this.ctx || this.muted || this.mood === 'SILENT' || this.ctx.state !== 'running') return;
-      while (this.nextNoteTime < this.ctx.currentTime + 0.1) {
-        this.scheduleStep(this.stepIndex, this.nextNoteTime);
-        const bpm = this.mood === 'COMBAT' ? 128 : this.mood === 'ALERT' ? 116 : 92;
-        const sixteenthSec = 60 / bpm / 4;
+      const track = this.getCurrentTrack();
+      const bpm = this.getActiveBpm();
+      const sixteenthSec = 60 / bpm / 4;
+
+      while (this.nextNoteTime < this.ctx.currentTime + 0.12) {
+        const swingOffset = this.stepInBar % 2 === 1 ? sixteenthSec * track.swing : 0;
+        this.scheduleStep(this.barIndex, this.stepInBar, this.nextNoteTime + swingOffset);
         this.nextNoteTime += sixteenthSec;
-        this.stepIndex = (this.stepIndex + 1) % 16;
+        this.stepInBar += 1;
+        if (this.stepInBar >= 16) {
+          this.stepInBar = 0;
+          this.barIndex = (this.barIndex + 1) % track.totalBars;
+        }
       }
     }, 25);
   }
@@ -188,105 +315,145 @@ export class HotlineAudioSynth {
     }
   }
 
-  private scheduleStep(step: number, when: number): void {
-    if (!this.ctx || !this.masterGain) return;
-    const bassNotes =
-      this.mood === 'COMBAT'
-        ? [55, 55, 110, 55, 65.4, 65.4, 130.8, 65.4]
-        : [55, 55, 65.4, 55, 73.4, 55, 82.4, 55];
+  private scheduleStep(bar: number, step: number, when: number): void {
+    if (!this.ctx) return;
+    const track = this.getCurrentTrack();
+    const ctx = resolveBarContext(track, bar);
+    const moodKey = this.getMoodKey();
+    const bpm = this.getActiveBpm();
+    const stepSec = 60 / bpm / 4;
+    const barSec = stepSec * 16;
 
-    if (step % 2 === 0) {
-      const note = bassNotes[(step / 2) % bassNotes.length];
-      this.triggerFilteredBass(note, this.mood === 'COMBAT' ? 0.16 : 0.1, when);
+    const isIntro = ctx.section === 'INTRO' && moodKey === 'stealth';
+    const isBridge = ctx.section === 'BRIDGE';
+    const isChorusOrClimax = ctx.section === 'CHORUS' || ctx.section === 'CLIMAX';
+
+    // 1. Section crash on downbeat of Chorus / Climax
+    if (step === 0 && ctx.isSectionStart && isChorusOrClimax) {
+      this.dsp.triggerCrash(when, moodKey === 'combat' ? 0.24 : 0.16);
     }
 
-    if (this.mood === 'STEALTH' && step % 4 === 0) {
-      const arp = [220, 261.6, 329.6, 440];
-      this.triggerTone(arp[(step / 4) % arp.length], arp[(step / 4) % arp.length], 0.09, 'triangle', 0.06, when);
+    // 2. Warm analog SuperSaw Pad (downbeat of every bar)
+    if (step === 0) {
+      const padVol = moodKey === 'combat' ? 0.16 : isBridge ? 0.28 : 0.24;
+      const padCut = track.timbre.padCutoff + (moodKey === 'alert' ? this.tension * 450 : moodKey === 'combat' ? 500 : 0);
+      this.dsp.triggerPad(
+        ctx.barChord.padChord,
+        barSec * 0.96,
+        when,
+        padVol * (0.7 + ctx.energy * 0.3),
+        padCut,
+        track.timbre.padDetune
+      );
     }
 
-    if (this.mood === 'ALERT' && step % 8 === 0) {
-      this.triggerTone(step === 0 ? 220 : 261.6, step === 0 ? 261.6 : 220, 0.12, 'triangle', 0.06, when);
+    // 3. Moog / Prophet Resonant Bass
+    const bassPattern = track.bassPatterns[moodKey];
+    const bassOffset = bassPattern[step % 16];
+    if (bassOffset !== null && bassOffset !== undefined && (!isIntro || step % 4 === 0)) {
+      const bassMidi = ctx.barChord.rootMidi + bassOffset;
+      const bassCutoff =
+        track.timbre.bassCutoff +
+        (isChorusOrClimax ? 180 : 0) +
+        (moodKey === 'alert' ? this.tension * 260 : moodKey === 'combat' ? 320 : 0);
+      const bassVol = moodKey === 'combat' ? 0.34 : moodKey === 'alert' ? 0.3 : 0.26;
+      const bassDrive = moodKey === 'combat' ? Math.max(0.4, track.timbre.bassDrive) : track.timbre.bassDrive;
+      this.dsp.triggerBass(
+        bassMidi,
+        stepSec * 1.35,
+        when,
+        bassVol,
+        bassCutoff,
+        track.timbre.bassResonance,
+        bassDrive
+      );
     }
 
-    if (this.mood === 'COMBAT') {
-      if (step % 4 === 0) {
-        this.triggerTone(140, 42, 0.11, 'sine', 0.28, when);
+    // 4. 2-Op FM Crystal Arp / Ostinato
+    const arpPattern = track.arpPatterns[moodKey];
+    const arpIdx = arpPattern[step % 16];
+    if (arpIdx !== null && arpIdx !== undefined) {
+      const arpNotes = ctx.barChord.arpNotes;
+      const arpMidi = arpNotes[arpIdx % arpNotes.length];
+      const arpVol =
+        (isIntro ? 0.12 : moodKey === 'combat' ? 0.16 : 0.14) *
+        (0.75 + ctx.energy * 0.25);
+      const arpCutoff = track.timbre.arpCutoff + (moodKey === 'alert' ? this.tension * 800 : 0);
+      const pan = ((step % 4) - 1.5) * 0.18;
+      this.dsp.triggerArp(
+        arpMidi,
+        stepSec * 1.15,
+        when,
+        arpVol,
+        track.timbre.arpFmRatio,
+        track.timbre.arpFmIndex,
+        arpCutoff,
+        pan
+      );
+    }
+
+    // 5. Expressive Synthwave Lead (Chorus, Climax, or Combat riff)
+    if (!isBridge && (isChorusOrClimax || moodKey === 'combat')) {
+      const phraseStep = (ctx.sectionBar % 4) * 16 + step;
+      const phrase =
+        moodKey === 'combat'
+          ? track.leadPhrases.combatRiff
+          : ctx.section === 'CLIMAX'
+            ? track.leadPhrases.climax
+            : track.leadPhrases.chorus;
+
+      const phraseStepWrapped = moodKey === 'combat' ? phraseStep % 32 : phraseStep;
+      const leadDuck = this.terminalMuffled ? 0.45 : 1.0;
+
+      for (const note of phrase) {
+        if (note.step === phraseStepWrapped) {
+          this.dsp.triggerLead(
+            note.midi,
+            note.durSteps * stepSec,
+            when,
+            0.22 * note.vel * leadDuck,
+            track.timbre.leadWave,
+            track.timbre.leadCutoff,
+            track.timbre.leadDetune,
+            -0.08
+          );
+        }
       }
-      if (step === 4 || step === 12) {
-        this.triggerNoiseBurst(0.11, 1800, 0.2, when);
+    }
+
+    // 6. LinnDrum / 808 Drums & 80s Tom Fills
+    const drums = track.drumStyle;
+    const kickArr =
+      moodKey === 'combat' ? drums.kickCombat : moodKey === 'alert' ? drums.kickAlert : drums.kickStealth;
+    const snareArr =
+      moodKey === 'combat' ? drums.snareCombat : moodKey === 'alert' ? drums.snareAlert : drums.snareStealth;
+    const hatArr =
+      moodKey === 'combat' ? drums.hatCombat : moodKey === 'alert' ? drums.hatAlert : drums.hatStealth;
+
+    const isFillBar = !isIntro && ctx.isPhraseEnd && step >= 10;
+    const fillHit = isFillBar ? drums.fillPattern.find((f) => f.step === step) : undefined;
+
+    const kickVel = kickArr[step % 16] || 0;
+    if (kickVel > 0 && (!isIntro || step === 0 || step === 8)) {
+      const scDepth = moodKey === 'combat' ? 0.42 : moodKey === 'alert' ? 0.34 : 0.24;
+      this.dsp.triggerKick(when, 0.42 * kickVel, scDepth);
+    }
+
+    if (fillHit) {
+      this.dsp.triggerTom(when, fillHit.tom, 0.26);
+    } else {
+      const snareVel = snareArr[step % 16] || 0;
+      if (snareVel > 0 && !isIntro && (!isBridge || moodKey !== 'stealth')) {
+        const gatedAmt = moodKey === 'combat' ? 0.72 : moodKey === 'alert' ? 0.55 : 0.35;
+        this.dsp.triggerSnare(when, 0.32 * snareVel, gatedAmt);
       }
     }
-  }
 
-  private triggerTone(
-    freqStart: number,
-    freqEnd: number,
-    durationSec: number,
-    type: OscillatorType,
-    volume: number,
-    when: number
-  ): void {
-    if (!this.ctx || !this.masterGain) return;
-    const osc = this.ctx.createOscillator();
-    const gain = this.ctx.createGain();
-    osc.type = type;
-    osc.frequency.setValueAtTime(freqStart, when);
-    if (freqEnd !== freqStart) {
-      osc.frequency.exponentialRampToValueAtTime(Math.max(20, freqEnd), when + durationSec);
+    const hatVel = hatArr[step % 16] || 0;
+    if (hatVel > 0) {
+      const open = step === 14 && moodKey !== 'stealth';
+      const tensionBoost = moodKey === 'alert' ? 1 + this.tension * 0.25 : 1;
+      this.dsp.triggerHat(when, 0.14 * hatVel * tensionBoost, open);
     }
-    gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.linearRampToValueAtTime(volume, when + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + durationSec);
-    osc.connect(gain);
-    gain.connect(this.masterGain);
-    osc.start(when);
-    osc.stop(when + durationSec + 0.02);
-  }
-
-  private triggerFilteredBass(freq: number, volume: number, when: number): void {
-    if (!this.ctx || !this.masterGain) return;
-    const osc = this.ctx.createOscillator();
-    const filter = this.ctx.createBiquadFilter();
-    const gain = this.ctx.createGain();
-    osc.type = 'sawtooth';
-    osc.frequency.setValueAtTime(freq, when);
-    filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(this.mood === 'COMBAT' ? 680 : 340, when);
-    gain.gain.setValueAtTime(0.0001, when);
-    gain.gain.linearRampToValueAtTime(volume, when + 0.01);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + 0.14);
-    osc.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.masterGain);
-    osc.start(when);
-    osc.stop(when + 0.16);
-  }
-
-  private createNoiseBuffer(ctx: AudioContext): AudioBuffer {
-    const length = Math.floor(ctx.sampleRate * 0.35);
-    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) {
-      data[i] = Math.random() * 2 - 1;
-    }
-    return buffer;
-  }
-
-  private triggerNoiseBurst(durationSec: number, centerHz: number, volume: number, when: number): void {
-    if (!this.ctx || !this.masterGain || !this.noiseBuffer) return;
-    const src = this.ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = this.ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(centerHz, when);
-    const gain = this.ctx.createGain();
-    gain.gain.setValueAtTime(volume, when);
-    gain.gain.exponentialRampToValueAtTime(0.0001, when + durationSec);
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(this.masterGain);
-    src.start(when);
-    src.stop(when + durationSec + 0.02);
   }
 }
