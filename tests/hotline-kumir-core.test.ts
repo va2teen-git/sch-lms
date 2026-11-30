@@ -802,3 +802,65 @@ test('Diegetic audit: interactables contain no meta-spoilers or forbidden terms'
     }
   }
 });
+
+test('Artifact inventory: starter gear, inspected documents/thoughts, hack artifacts and level coverage', () => {
+  const g1 = new HotlineGameEngine(1, 'tony', 42);
+  g1.startMission();
+  const s0 = g1.getSnapshot();
+  assert.equal(s0.inventory.length, 2);
+  assert.equal(s0.inventory[0].id, 'starter-mask-tony');
+  assert.equal(s0.inventory[0].origin, 'starter');
+  assert.ok(Boolean(s0.inventory[0].thoughtText));
+  assert.equal(s0.inventory[1].id, 'starter-usb');
+  assert.ok(Boolean(s0.inventory[1].documentText));
+
+  // Inspecting an object adds a found artifact without duplicates
+  g1.runProgramImmediate('вверх; вверх\nнц 7 раз\nвправо\nкц\nосмотреть сверху');
+  const sAfterInspect = g1.getSnapshot();
+  assert.equal(sAfterInspect.inventory.length, 3);
+  const urnArt = sAfterInspect.inventory.find((a) => a.id === 'l1-urn');
+  assert.ok(urnArt);
+  assert.equal(urnArt.origin, 'found');
+  assert.equal(urnArt.kind, 'note');
+  assert.ok(urnArt.documentText?.includes('.gate.conf'));
+  assert.ok(Boolean(urnArt.thoughtText));
+
+  // Re-inspecting the same object must not duplicate inventory entries
+  g1.runProgramImmediate('осмотреть сверху');
+  assert.equal(g1.getSnapshot().inventory.length, 3);
+
+  // Completing terminal hack adds the level hackArtifact
+  g1.runProgramImmediate('влево; влево; влево; подключиться');
+  g1.execLinuxCommand('unlock 4821');
+  g1.exitTerminal();
+  const sAfterHack = g1.getSnapshot();
+  assert.equal(sAfterHack.inventory.length, 4);
+  const hackArt = sAfterHack.inventory.find((a) => a.id === 'l1-hack-data');
+  assert.ok(hackArt);
+  assert.equal(hackArt.origin, 'hack');
+  assert.equal(hackArt.kind, 'data');
+
+  // All 5 levels must define rich artifacts on >=6 interactables + hackArtifact without forbidden terms
+  const forbiddenWords = /(робот|куратор|гбр)/i;
+  for (const lvl of HOTLINE_KUMIR_LEVELS) {
+    assert.ok(lvl.hackArtifact, `Level ${lvl.id} missing hackArtifact`);
+    assert.ok((lvl.interactables?.length || 0) >= 6, `Level ${lvl.id} needs >=6 interactables`);
+    for (const item of lvl.interactables || []) {
+      assert.ok(item.artifact, `Level ${lvl.id} ${item.id} missing artifact`);
+      assert.ok(item.artifact.title.length > 0);
+      assert.ok(item.artifact.icon.length > 0);
+      assert.ok(
+        Boolean(item.artifact.documentText || item.artifact.thoughtText),
+        `Level ${lvl.id} ${item.id} artifact needs documentText or thoughtText`
+      );
+      const joined = [
+        item.artifact.title,
+        item.artifact.sourceLabel || '',
+        item.artifact.documentHeader || '',
+        item.artifact.documentText || '',
+        item.artifact.thoughtText || '',
+      ].join(' ');
+      assert.equal(forbiddenWords.test(joined), false, `Forbidden word in L${lvl.id} ${item.id}`);
+    }
+  }
+});

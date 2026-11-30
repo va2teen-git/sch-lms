@@ -194,8 +194,9 @@ export function getContextualHint(
   const missingReq = snap.interactables.find((i) => i.required && !i.inspected);
   if (missingReq) {
     const rel = describeRelativeDir(snap.player.x, snap.player.y, missingReq.x, missingReq.y);
+    const artTitle = missingReq.artifact?.title || missingReq.name;
     const texts: Record<HintTier, string> = {
-      1: `Старший [1/3]: Сначала забери обязательную улику «${missingReq.name}» [?] (${rel}) — без неё не знаешь, что искать в системе.`,
+      1: `Старший [1/3]: Сначала забери ключевой артефакт «${artTitle}» [?] (${rel}) — без него не знаешь, что искать в системе.`,
       2: `Старший [2/3]: Подойди к жёлтому маркеру [?] (${rel}) и выполни команду «осмотреть» (или «осмотреть <направление>»).`,
       3: `Старший [3/3]: От текущей позиции дойди до клетки рядом с (${missingReq.x},${missingReq.y}) и вызови «осмотреть».`,
     };
@@ -339,7 +340,7 @@ export function getDraftAdvice(
       ? `взломай ПК (T)`
       : snap.paintedCount < snap.requiredPaintCount
         ? `активируй ${snap.relayLabel}`
-        : 'собери обязательные улики [?]';
+        : 'найди ключевой артефакт [?]';
     return {
       text: `Совет Старшего: ${snap.exitLabel} ещё заблокирован — сначала ${reason}.`,
       tone: 'cyan',

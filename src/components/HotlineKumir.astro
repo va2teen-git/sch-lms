@@ -109,10 +109,10 @@ import LinuxTerminalHelpModal from './ui/LinuxTerminalHelpModal.astro';
 
   <!-- Main Split-Screen (30% Left Panel / 70% Arena, calibrated for 1366x768) -->
   <main class="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-10 gap-2 p-2 overflow-hidden">
-    <!-- Left Column (30%): Top Detailed Mission + Middle KuMir Editor + Bottom 6 Clue Slots -->
+    <!-- Left Column (30%): Top Detailed Mission + Middle KuMir Editor + Bottom Inventory Dock -->
     <section id="hk-editor-pane" class="lg:col-span-3 flex flex-col gap-2 min-h-0 overflow-hidden">
       <!-- Top Left: Detailed Mission Description Only -->
-      <div id="hk-mission-panel" class="shrink-0 max-h-[29%] flex flex-col bg-[#110824] border-2 border-cyan-500/80 rounded-0 overflow-hidden">
+      <div id="hk-mission-panel" class="shrink-0 max-h-[27%] flex flex-col bg-[#110824] border-2 border-cyan-500/80 rounded-0 overflow-hidden">
         <div class="shrink-0 px-2.5 py-1 bg-black/85 border-b border-cyan-700/60 flex items-center justify-between gap-2">
           <span class="text-[11px] font-black tracking-wide text-cyan-300">ЗАДАЧА МИССИИ</span>
           <div class="flex items-center gap-1.5 min-w-0">
@@ -220,36 +220,39 @@ import LinuxTerminalHelpModal from './ui/LinuxTerminalHelpModal.astro';
         </div>
       </div>
 
-      <!-- Bottom Left: Collected Clues Panel (6 interactive slots) -->
+      <!-- Bottom Left: Artifact Inventory Dock -->
       <div
-        id="hk-clues-panel"
-        class="shrink-0 h-[156px] flex flex-col bg-[#110824] border-2 border-amber-500/80 rounded-0 overflow-hidden"
+        id="hk-inventory-panel"
+        class="shrink-0 h-[178px] flex flex-col bg-[#110824] border-2 border-amber-500/80 rounded-0 overflow-hidden"
       >
         <div class="shrink-0 px-2.5 py-1 bg-black/85 border-b border-amber-700/60 flex items-center justify-between gap-2">
-          <span class="text-[11px] font-black tracking-wide text-amber-300">СОБРАННЫЕ УЛИКИ</span>
-          <span
-            id="hk-clues-count"
-            class="bg-slate-950 border border-amber-500/70 text-amber-200 text-[10px] font-bold px-1.5 py-0.5 rounded-0"
-          >
-            0/6
-          </span>
+          <span class="text-[11px] font-black tracking-wide text-amber-300">🎒 ИНВЕНТАРЬ</span>
+          <div class="flex items-center gap-1.5">
+            <span
+              id="hk-inventory-count"
+              class="bg-slate-950 border border-amber-500/70 text-amber-200 text-[10px] font-bold px-1.5 py-0.5 rounded-0"
+            >
+              2 · 0/6
+            </span>
+            <button
+              id="hk-btn-open-inventory"
+              type="button"
+              title="Открыть полный инвентарь (клавиша I)"
+              class="px-1.5 py-0.5 text-[10px] font-bold bg-amber-950/90 hover:bg-amber-900 border border-amber-400/80 text-amber-200 rounded-0 cursor-pointer"
+            >
+              📖 [I]
+            </button>
+          </div>
         </div>
         <div
-          id="hk-clue-slots"
-          class="shrink-0 grid grid-cols-6 gap-1 px-2 py-1 bg-black/60 border-b border-amber-900/60"
-        >
-          <button type="button" data-clue-slot="0" disabled class="h-7 text-[10px] font-bold bg-slate-950/80 border border-slate-800 text-slate-600 rounded-0">1</button>
-          <button type="button" data-clue-slot="1" disabled class="h-7 text-[10px] font-bold bg-slate-950/80 border border-slate-800 text-slate-600 rounded-0">2</button>
-          <button type="button" data-clue-slot="2" disabled class="h-7 text-[10px] font-bold bg-slate-950/80 border border-slate-800 text-slate-600 rounded-0">3</button>
-          <button type="button" data-clue-slot="3" disabled class="h-7 text-[10px] font-bold bg-slate-950/80 border border-slate-800 text-slate-600 rounded-0">4</button>
-          <button type="button" data-clue-slot="4" disabled class="h-7 text-[10px] font-bold bg-slate-950/80 border border-slate-800 text-slate-600 rounded-0">5</button>
-          <button type="button" data-clue-slot="5" disabled class="h-7 text-[10px] font-bold bg-slate-950/80 border border-slate-800 text-slate-600 rounded-0">6</button>
-        </div>
+          id="hk-inventory-grid"
+          class="shrink-0 grid grid-cols-4 gap-1 px-2 py-1 bg-black/60 border-b border-amber-900/60 max-h-[64px] overflow-y-auto"
+        ></div>
         <div
-          id="hk-intel-box"
-          class="flex-1 min-h-0 overflow-y-auto px-2.5 py-1.5 text-[11px] leading-snug text-slate-400 select-text"
+          id="hk-inventory-detail"
+          class="flex-1 min-h-0 overflow-y-auto px-2.5 py-1.5 text-[11px] leading-snug text-slate-300 select-text space-y-1"
         >
-          Улики пока не собраны. Подойди к объекту [?] и введи «осмотреть».
+          Выберите артефакт в инвентаре или осмотрите объект [?] командой «осмотреть».
         </div>
       </div>
     </section>
@@ -439,6 +442,54 @@ import LinuxTerminalHelpModal from './ui/LinuxTerminalHelpModal.astro';
         id="hk-help-content"
         class="flex-1 min-h-0 overflow-y-auto p-4 space-y-4 text-xs leading-relaxed text-slate-200 select-text"
       ></div>
+    </div>
+  </div>
+
+  <!-- Full Artifact Inventory Modal Overlay -->
+  <div
+    id="hk-inventory-overlay"
+    class="hidden fixed inset-0 z-40 bg-black/88 items-center justify-center p-4"
+  >
+    <div class="w-full max-w-4xl h-[min(82vh,640px)] bg-[#110824] border-2 border-amber-400 rounded-0 flex flex-col overflow-hidden">
+      <div class="shrink-0 px-4 py-2.5 bg-black border-b border-amber-600 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-xs sm:text-sm font-black tracking-wide text-amber-300 truncate">
+            🎒 ИНВЕНТАРЬ БОЙЦА // АРТЕФАКТЫ И ДОКУМЕНТЫ
+          </span>
+          <span
+            id="hk-inventory-modal-count"
+            class="px-2 py-0.5 text-[10px] font-bold bg-slate-950 border border-amber-500/70 text-amber-200 rounded-0 shrink-0"
+          >
+            2 шт.
+          </span>
+        </div>
+        <button
+          id="hk-inventory-close"
+          type="button"
+          class="px-2.5 py-1 text-xs font-bold bg-red-950 border border-red-500 text-red-200 hover:bg-red-900 rounded-0 cursor-pointer shrink-0"
+        >
+          ЗАКРЫТЬ [ESC]
+        </button>
+      </div>
+      <div
+        id="hk-inventory-filters"
+        class="shrink-0 px-4 py-2 bg-black/70 border-b border-amber-900/60 flex items-center gap-1.5 flex-wrap"
+      >
+        <button type="button" data-inv-filter="all" class="px-2 py-1 text-[11px] font-black bg-amber-900/90 border border-cyan-300 text-amber-50 rounded-0 cursor-pointer">ВСЕ</button>
+        <button type="button" data-inv-filter="documents" class="px-2 py-1 text-[11px] font-bold bg-slate-900 border border-slate-700 text-slate-300 hover:border-amber-400 rounded-0 cursor-pointer">ДОКУМЕНТЫ</button>
+        <button type="button" data-inv-filter="thoughts" class="px-2 py-1 text-[11px] font-bold bg-slate-900 border border-slate-700 text-slate-300 hover:border-pink-400 rounded-0 cursor-pointer">МЫСЛИ</button>
+        <button type="button" data-inv-filter="gear" class="px-2 py-1 text-[11px] font-bold bg-slate-900 border border-slate-700 text-slate-300 hover:border-cyan-400 rounded-0 cursor-pointer">СНАРЯЖЕНИЕ</button>
+      </div>
+      <div class="flex-1 min-h-0 grid grid-cols-1 md:grid-cols-12 overflow-hidden">
+        <div
+          id="hk-inventory-modal-list"
+          class="md:col-span-5 min-h-0 overflow-y-auto p-3 space-y-1.5 border-b md:border-b-0 md:border-r border-amber-900/60 bg-black/40"
+        ></div>
+        <div
+          id="hk-inventory-modal-viewer"
+          class="md:col-span-7 min-h-0 overflow-y-auto p-4 space-y-3 bg-[#090414] select-text"
+        ></div>
+      </div>
     </div>
   </div>
 
