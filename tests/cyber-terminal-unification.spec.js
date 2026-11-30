@@ -67,7 +67,8 @@ test.describe('Unified CyberTerminal Visual & UX Verification', () => {
     await page.locator('#hk-btn-start-mission').click();
     await expect(page.locator('#hk-briefing-overlay')).toBeHidden();
 
-    await page.locator('#hk-btn-open-term').click();
+    await page.locator('#hk-code-editor').fill('вверх; вверх\nнц 4 раз\nвправо\nкц\nподключиться');
+    await page.locator('#hk-btn-run').click();
     await expect(page.locator('#hk-terminal-overlay')).toBeVisible();
     await expect(page.locator('#hk-term-hint')).toHaveCount(0);
     await expect(page.locator('#hk-term-help')).toBeVisible();
