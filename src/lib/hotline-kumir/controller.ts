@@ -1,5 +1,5 @@
 import { HOTLINE_KUMIR_LEVELS } from '../../data/hotline-kumir-levels.ts';
-import { HotlineAudioSynth } from './audio-synth.ts';
+import { HotlineAudioSynth, type CassetteTrackId } from './audio-synth.ts';
 import type { CameraMode } from './camera.ts';
 import { HotlineGameEngine } from './game-engine.ts';
 import { KUMIR_HELP_SECTIONS, resolveHelpSectionId } from './kumir-help.ts';
@@ -25,6 +25,8 @@ declare global {
       waitForAtlasReady: () => Promise<void>;
       flushAnimations: () => void;
       selectLevel: (id: number, mask?: MaskId) => void;
+      selectTrack: (trackIdOrIndex: CassetteTrackId | number) => void;
+      nextTrack: () => void;
       setCode: (code: string) => void;
       runCode: () => Promise<void>;
       execLinux: (cmd: string) => { output: string; exitCode: number; snapshot: WorldSnapshot };
@@ -115,6 +117,8 @@ export function initHotlineKumirController(
   const btnRun = root.querySelector<HTMLButtonElement>('#hk-btn-run');
   const btnStep = root.querySelector<HTMLButtonElement>('#hk-btn-step');
   const btnReset = root.querySelector<HTMLButtonElement>('#hk-btn-reset');
+  const btnTrack = root.querySelector<HTMLButtonElement>('#hk-btn-track');
+  const trackLabelEl = root.querySelector<HTMLElement>('#hk-track-label');
   const btnMute = root.querySelector<HTMLButtonElement>('#hk-btn-mute');
   const btnOpenTerm = root.querySelector<HTMLButtonElement>('#hk-btn-open-term');
 
@@ -499,7 +503,18 @@ export function initHotlineKumirController(
   const updateUi = (snap: WorldSnapshot, events: WorldEvent[] = []) => {
     renderer.renderSnapshot(snap, events);
     audio.setMood(snap.audioMood);
+    audio.setTerminalMuffled(snap.phase === 'TERMINAL_HACK');
+    const tension =
+      snap.phase === 'GBR_BREACH_COMBAT'
+        ? 1
+        : snap.alarmTriggered && snap.gbrEtaMaxTurns > 0
+          ? Math.min(1, Math.max(0, 1 - snap.gbrEtaTurns / snap.gbrEtaMaxTurns))
+          : 0;
+    audio.setTension(tension);
     playEventsAudio(events);
+    if (events.some((ev) => ev.type === 'PLAYER_KO')) {
+      audio.triggerTapeStop();
+    }
 
     syncGutter(snap.activeLine);
 
@@ -522,6 +537,7 @@ export function initHotlineKumirController(
       }
     }
     if (btnMute) btnMute.textContent = audio.isMuted() ? '🔇 ЗВУК: ВЫКЛ' : '🔊 ЗВУК: ВКЛ';
+    if (trackLabelEl) trackLabelEl.textContent = audio.getAudioState().trackTitle;
 
     if (turnTimerEl) {
       turnTimerEl.textContent = `${String(Math.max(0, Math.ceil(turnClockLeft))).padStart(2, '0')}с`;
@@ -788,6 +804,7 @@ export function initHotlineKumirController(
 
     renderPortraits();
     syncCameraButtons();
+    audio.syncLevelTrack(levelId);
     updateUi(engine.getSnapshot(), []);
   };
 
@@ -927,6 +944,11 @@ export function initHotlineKumirController(
   btnNextLevel?.addEventListener('click', () => {
     const nextLvl = Math.min(5, currentLevelId + 1);
     loadLevel(nextLvl, selectedMask, true);
+  });
+
+  btnTrack?.addEventListener('click', () => {
+    audio.nextTrack();
+    updateUi(engine.getSnapshot(), []);
   });
 
   btnMute?.addEventListener('click', () => {
@@ -1187,6 +1209,9 @@ export function initHotlineKumirController(
     if (e.code === 'KeyM') {
       audio.toggleMute();
       updateUi(engine.getSnapshot(), []);
+    } else if (e.code === 'KeyT') {
+      audio.nextTrack();
+      updateUi(engine.getSnapshot(), []);
     } else if (e.code === 'KeyR') {
       loadLevel(currentLevelId, selectedMask, false);
     }
@@ -1209,6 +1234,14 @@ export function initHotlineKumirController(
     selectLevel: (id: number, mask?: MaskId) => {
       levelOverriddenByTest = true;
       loadLevel(id, mask ?? selectedMask, false);
+    },
+    selectTrack: (trackIdOrIndex: CassetteTrackId | number) => {
+      audio.selectTrack(trackIdOrIndex, true);
+      updateUi(engine.getSnapshot(), []);
+    },
+    nextTrack: () => {
+      audio.nextTrack();
+      updateUi(engine.getSnapshot(), []);
     },
     setCode: (code: string) => {
       codeEditor.value = code;

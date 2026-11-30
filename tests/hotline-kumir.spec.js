@@ -536,4 +536,63 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
       expect(theme).toBeTruthy();
     }
   });
+
+  test('7. Synthwave Cassette Playlist HUD, Track Switching & Terminal Muffle Reactivity', async ({ page }) => {
+    await setupStudentSession(page);
+    await page.setViewportSize({ width: 1366, height: 768 });
+
+    const externalUrls = [];
+    const consoleErrors = [];
+    page.on('request', (req) => {
+      const url = req.url();
+      if (!url.startsWith('http://127.0.0.1') && !url.startsWith('http://localhost') && !url.startsWith('data:')) {
+        externalUrls.push(url);
+      }
+    });
+    page.on('pageerror', (err) => consoleErrors.push(err.message));
+
+    await page.goto('/games/hotline-kumir?seed=42&fastAnim=1&mute=1&skipBriefing=1');
+
+    const btnTrack = page.locator('#hk-btn-track');
+    const trackLabel = page.locator('#hk-track-label');
+    await expect(btnTrack).toBeVisible();
+    await expect(trackLabel).toHaveText('01 · НЕОНОВОЕ КУПЕ');
+
+    const initialAudio = await page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getAudioState());
+    expect(initialAudio.trackId).toBe('neon-coupe');
+    expect(initialAudio.trackCount).toBe(6);
+    expect(initialAudio.bpm).toBeGreaterThan(90);
+    expect(initialAudio.terminalMuffled).toBe(false);
+
+    const expectedCycle = [
+      { id: 'hydrogen-pulse', label: '02 · СИГНАЛ СТАРШЕГО' },
+      { id: 'velvet-wiretap', label: '03 · БАРХАТНЫЙ ПЕРЕХВАТ' },
+      { id: 'cryo-mainframe', label: '04 · КРИО-МЕЙНФРЕЙМ' },
+      { id: 'red-syndicate', label: '05 · КРАСНАЯ ЛИНИЯ' },
+      { id: 'cassette-dawn', label: '06 · РАССВЕТ НА ТРАССЕ' },
+      { id: 'neon-coupe', label: '01 · НЕОНОВОЕ КУПЕ' },
+    ];
+
+    for (const expected of expectedCycle) {
+      await btnTrack.click();
+      await expect(trackLabel).toHaveText(expected.label);
+      expect(expected.label).not.toMatch(/робот|куратор|гбр/i);
+      const state = await page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getAudioState());
+      expect(state.trackId).toBe(expected.id);
+    }
+
+    // Opening Linux terminal muffles audio; closing restores open cutoff
+    await page.locator('#hk-btn-open-term').click();
+    await expect(page.locator('#hk-terminal-overlay')).toBeVisible();
+    const muffledState = await page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getAudioState());
+    expect(muffledState.terminalMuffled).toBe(true);
+
+    await page.locator('#hk-term-close').click();
+    await expect(page.locator('#hk-terminal-overlay')).toBeHidden();
+    const unmuffledState = await page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getAudioState());
+    expect(unmuffledState.terminalMuffled).toBe(false);
+
+    expect(externalUrls).toEqual([]);
+    expect(consoleErrors).toEqual([]);
+  });
 });
