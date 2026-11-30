@@ -1928,11 +1928,16 @@ export class HotlineCanvasRenderer {
       const vw = vanRect.w * 2;
       const vh = vanRect.h * 2;
       ctx.drawImage(this.atlasImg, vanRect.x, vanRect.y, vanRect.w, vanRect.h, -vw / 2, -vh / 2, vw, vh);
-      // Animated flashing lightbar overlay
-      ctx.fillStyle = redFirst ? '#FF1E42' : '#00A8FF';
-      ctx.fillRect(-16, -vh / 2 + 29, 14, 6);
-      ctx.fillStyle = redFirst ? '#00A8FF' : '#FF1E42';
-      ctx.fillRect(2, -vh / 2 + 29, 14, 6);
+      // Animated off-road amber roof spotlights & crimson hazard strobe (Red Syndicate van)
+      const amberAlt = Math.floor(this.sirenPhase) % 2 === 0;
+      ctx.fillStyle = amberAlt ? '#FEF08A' : '#F59E0B';
+      ctx.fillRect(-26, -vh / 2 + 62, 8, 6);
+      ctx.fillRect(18, -vh / 2 + 62, 8, 6);
+      ctx.fillStyle = amberAlt ? '#F59E0B' : '#FEF08A';
+      ctx.fillRect(-14, -vh / 2 + 62, 8, 6);
+      ctx.fillRect(6, -vh / 2 + 62, 8, 6);
+      ctx.fillStyle = amberAlt ? '#FF1E42' : '#991B1B';
+      ctx.fillRect(-34, vh / 2 - 14, 66, 4);
       ctx.restore();
     }
   }
@@ -2216,7 +2221,7 @@ export class HotlineCanvasRenderer {
         ? mx - Math.max(3, Math.round((1 - progress) * 8) + 2)
         : mx + mw + Math.max(1, Math.round((1 - progress) * 8));
       const vanMiniY = my + Math.min(mh - cell, Math.max(0, Math.round(snap.scene.gbrVanPos.y * cell)));
-      ctx.fillStyle = Math.floor(this.sirenPhase) % 2 === 0 ? '#FF1E42' : '#00A8FF';
+      ctx.fillStyle = Math.floor(this.sirenPhase) % 2 === 0 ? '#FF1E42' : '#F59E0B';
       ctx.fillRect(vanMiniX - 2, vanMiniY - 1, cell + 2, cell + 2);
     }
 

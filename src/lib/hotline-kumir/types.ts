@@ -55,6 +55,19 @@ export interface AlgDeclNode {
   span: SourceSpan;
 }
 
+export type AlgoContractKind =
+  | 'REPEAT_BONUS'
+  | 'CONDITION'
+  | 'WHILE_LOOP'
+  | 'NESTED_LOOP_OR_IF'
+  | 'SUBPROGRAM_AND_LOGIC';
+
+export interface AlgoContractSpec {
+  kind: AlgoContractKind;
+  label: string;
+  requiredForRankS: boolean;
+}
+
 export interface ProgramNode {
   entryAlg: string;
   algorithms: Record<string, AlgDeclNode>;
@@ -63,6 +76,11 @@ export interface ProgramNode {
   usedLoops: boolean;
   usedConditions: boolean;
   usedSubprograms: boolean;
+  usedRepeatLoop: boolean;
+  usedWhileLoop: boolean;
+  usedNestedLoopCondition: boolean;
+  maxConsecutiveSameMove: number;
+  repeatedMoveDir?: Direction;
 }
 
 export interface KumirActionRequest {
@@ -70,6 +88,9 @@ export interface KumirActionRequest {
   dir?: Direction;
   topic?: string;
   line: number;
+  inLoop?: boolean;
+  fromConditionBranch?: boolean;
+  inSubprogram?: boolean;
 }
 
 export type KumirErrorCode =
@@ -276,7 +297,9 @@ export type WorldEventType =
   | 'GBR_ARRIVED'
   | 'EXTRACTION'
   | 'PLAYER_KO'
-  | 'TURN_TIMEOUT';
+  | 'TURN_TIMEOUT'
+  | 'ALGO_PERK'
+  | 'RADIO_INTERCEPT';
 
 export interface WorldEvent {
   type: WorldEventType;
@@ -318,6 +341,10 @@ export interface LevelResult {
   usedLoops: boolean;
   usedConditions: boolean;
   usedSubprograms: boolean;
+  algoContractCompleted: boolean;
+  algoContractLabel: string;
+  radioTransmissions: number;
+  cleanRadioBudget: number | null;
   linuxCommandsCount: number;
   turnsUsed: number;
   timeSpentSec: number;
@@ -360,6 +387,8 @@ export interface LevelDefinition {
   gbrEtaSec: number;
   gbrSquad: Array<'gbr_dog' | 'gbr_boar' | 'gbr_bear'>;
   parLoc: number;
+  cleanRadioBudget: number | null;
+  algoContract: AlgoContractSpec;
   starterCode: string;
   hints: string[];
   snippetPreset: string[];
@@ -423,4 +452,11 @@ export interface WorldSnapshot {
   scene: LevelScene;
   lastError: KumirError | null;
   lastResult: LevelResult | null;
+  radioTransmissions: number;
+  cleanRadioBudget: number | null;
+  algoContractLabel: string;
+  algoContractRequiredForS: boolean;
+  algoContractCompleted: boolean;
+  lastAlgoPerkMessage: string | null;
+  totalLocCount: number;
 }

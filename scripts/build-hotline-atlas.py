@@ -516,27 +516,43 @@ def draw_topdown_car(
         rect(im, bx - 2, by + 25, 3, 4, hex_rgba(body_hi))
         rect(im, bx + bw - 1, by + 25, 3, 4, hex_rgba(body_hi))
     elif is_van:
-        # Armored SWAT van ("ГБР")
-        rect(im, bx + 4, by + 1, 7, 3, hex_rgba("#E0F2FE"))
-        rect(im, bx + bw - 11, by + 1, 7, 3, hex_rgba("#E0F2FE"))
-        # Heavy bumper
-        rect(im, bx + 2, by - 1, bw - 4, 3, hex_rgba("#475569"))
-        # Windshield
-        outlined_box(im, bx + 4, by + 13, bw - 8, 12, hex_rgba("#0F172A"), OUTLINE, hex_rgba("#38BDF8"))
+        # Armored Red Syndicate combat van ("Бригада Красного Синдиката")
+        # Warm amber headlights
+        rect(im, bx + 4, by + 1, 7, 3, hex_rgba("#FDE047"))
+        rect(im, bx + 5, by + 2, 5, 1, hex_rgba("#F59E0B"))
+        rect(im, bx + bw - 11, by + 1, 7, 3, hex_rgba("#FDE047"))
+        rect(im, bx + bw - 10, by + 2, 5, 1, hex_rgba("#F59E0B"))
+        # Heavy steel bullbar / ram
+        rect(im, bx + 2, by - 1, bw - 4, 3, hex_rgba("#64748B"))
+        rect(im, bx + 5, by - 2, bw - 10, 2, hex_rgba("#94A3B8"))
+        # Hood intake grille with crimson edge
+        outlined_box(im, bx + 9, by + 5, bw - 18, 6, hex_rgba("#09040A"), hex_rgba("#991B1B"), hex_rgba("#EF4444"))
+        # Heavily tinted windshield with crimson glare (no police blue)
+        outlined_box(im, bx + 4, by + 13, bw - 8, 12, hex_rgba("#09040A"), OUTLINE, hex_rgba("#991B1B"))
         for i in range(7):
-            pset(im, bx + 7 + i, by + 15 + i, hex_rgba("#7DD3FC", 200))
-        # Roof hatch + lightbar
-        outlined_box(im, bx + 5, by + 28, bw - 10, 52, hex_rgba("#1E293B"), OUTLINE, hex_rgba("#475569"))
-        # Lightbar red/blue housing
-        rect(im, bx + 6, by + 29, 13, 5, hex_rgba("#FF1E42"))
-        rect(im, bx + 20, by + 29, 13, 5, hex_rgba("#00A8FF"))
-        rect(im, bx + 18, by + 29, 3, 5, hex_rgba("#E2E8F0"))
-        # Roof escape hatch
-        outlined_box(im, bx + 11, by + 44, bw - 22, 16, hex_rgba("#334155"), OUTLINE, hex_rgba("#64748B"))
-        # Rear doors seam
+            pset(im, bx + 7 + i, by + 15 + i, hex_rgba("#F43F5E", 210))
+            if i < 5:
+                pset(im, bx + 12 + i, by + 15 + i, hex_rgba("#FB7185", 160))
+        # Charcoal roof with dual crimson syndicate stripes
+        outlined_box(im, bx + 5, by + 28, bw - 10, 52, hex_rgba("#1C0D13"), OUTLINE, hex_rgba("#4C1D2D"))
+        rect(im, bx + 7, by + 30, 3, 48, hex_rgba("#DC2626"))
+        rect(im, bx + bw - 10, by + 30, 3, 48, hex_rgba("#DC2626"))
+        # 90s off-road roof rack bar with 4 amber spotlights
+        rect(im, bx + 5, by + 28, bw - 10, 4, hex_rgba("#334155"))
+        for lx in (bx + 7, bx + 13, bx + 23, bx + 29):
+            rect(im, lx, by + 28, 4, 3, hex_rgba("#F59E0B"))
+            rect(im, lx + 1, by + 29, 2, 1, hex_rgba("#FEF08A"))
+        # Red Syndicate chevron emblem on roof center
+        outlined_box(im, bx + 11, by + 44, bw - 22, 18, hex_rgba("#09040A"), OUTLINE, hex_rgba("#991B1B"))
+        cx_roof = bx + bw // 2
+        for dy in range(7):
+            rect(im, cx_roof - 6 + dy, by + 48 + dy, 3, 2, hex_rgba("#FF1E42"))
+            rect(im, cx_roof + 3 - dy, by + 48 + dy, 3, 2, hex_rgba("#FF1E42"))
+        rect(im, cx_roof - 1, by + 54, 3, 3, hex_rgba("#FACC15"))
+        # Rear doors seam & continuous crimson tailbar
         rect(im, bx + bw // 2, by + bh - 6, 1, 5, OUTLINE)
-        rect(im, bx + 4, by + bh - 3, 6, 2, hex_rgba("#FF1E42"))
-        rect(im, bx + bw - 10, by + bh - 3, 6, 2, hex_rgba("#FF1E42"))
+        rect(im, bx + 3, by + bh - 3, bw - 6, 2, hex_rgba("#FF1E42"))
+        rect(im, bx + 6, by + bh - 3, bw - 12, 1, hex_rgba("#FCA5A5"))
     else:
         # Standard street sedan / service van
         rect(im, bx + 4, by + 1, 6, 3, hex_rgba("#FEF08A"))
@@ -558,7 +574,7 @@ def build_exterior_props() -> Dict[str, Image.Image]:
     out["car_sedan_teal"] = draw_topdown_car(44, 84, "#0F766E", "#2DD4BF", "#115E59")
     out["car_sedan_crimson"] = draw_topdown_car(44, 84, "#881337", "#FB7185", "#4C0519")
     out["car_van_service"] = draw_topdown_car(44, 84, "#475569", "#94A3B8", "#334155", "#FACC15")
-    out["van_gbr_swat"] = draw_topdown_car(48, 96, "#0F172A", "#334155", "#020617", None, is_van=True)
+    out["van_gbr_swat"] = draw_topdown_car(48, 96, "#140A0E", "#3B1824", "#070306", None, is_van=True)
 
     # Palm tree (48x48 overhead lush curved Miami fronds)
     im = new_img(48, 48)
@@ -1057,9 +1073,9 @@ def build_characters() -> Dict[str, Image.Image]:
         "sprint": ("#86198F", "#F0ABFC", "#4A044E", "#EC4899", "#FDE047", "fox"),
         "patrol_rat": ("#1E293B", "#64748B", "#0F172A", "#CBD5E1", "#FACC15", "rat"),
         "patrol_raven": ("#0F172A", "#475569", "#020617", "#334155", "#FACC15", "raven"),
-        "gbr_dog": ("#0F172A", "#38BDF8", "#020617", "#64748B", "#FF1E42", "dog"),
-        "gbr_boar": ("#1E1B4B", "#A855F7", "#090D16", "#78350F", "#F97316", "boar"),
-        "gbr_bear": ("#090D16", "#38BDF8", "#020617", "#7C2D12", "#00A8FF", "bear"),
+        "gbr_dog": ("#230A12", "#EF4444", "#0E0306", "#475569", "#FF1E42", "dog"),
+        "gbr_boar": ("#261018", "#F97316", "#110509", "#78350F", "#FACC15", "boar"),
+        "gbr_bear": ("#1A080E", "#DC2626", "#090205", "#7C2D12", "#F59E0B", "bear"),
     }
 
     for kind, (j_main, j_hi, j_dark, h_main, gear_col, mask_type) in specs.items():
@@ -1147,7 +1163,7 @@ def build_characters() -> Dict[str, Image.Image]:
         elif mask_type == "bear":
             pixel_ellipse(im, hx - 3, hy - 7, 2.5, 2.5, hex_rgba("#451A03"), OUTLINE)
             pixel_ellipse(im, hx - 3, hy + 7, 2.5, 2.5, hex_rgba("#451A03"), OUTLINE)
-            rect(im, hx + 3, hy - 4, 3, 8, hex_rgba("#38BDF8"))
+            rect(im, hx + 3, hy - 4, 3, 8, hex_rgba("#F59E0B"))
 
         out[f"char_{kind}_stand"] = im
 
@@ -1162,14 +1178,14 @@ def build_characters() -> Dict[str, Image.Image]:
         pixel_ellipse(im_down, 23, 16, 5.5, 5.5, head_base, OUTLINE, head_hi, head_sh)
         out[f"char_{kind}_down"] = im_down
 
-    # Bear ballistic shield FX (32x32)
+    # Bear syndicate heavy shield FX (32x32)
     im = new_img(32, 32)
     for ang in range(-62, 63, 4):
         r = math.radians(ang)
         sx = int(17 + math.cos(r) * 12)
         sy = int(16 + math.sin(r) * 12)
-        rect(im, sx - 1, sy - 1, 3, 3, hex_rgba("#0284C7"))
-        pset(im, sx, sy, hex_rgba("#BAE6FD"))
+        rect(im, sx - 1, sy - 1, 3, 3, hex_rgba("#DC2626"))
+        pset(im, sx, sy, hex_rgba("#FDE047"))
     out["bear_shield_fx"] = im
 
     return out
@@ -1187,7 +1203,7 @@ def draw_portrait(kind: str) -> Image.Image:
         "rasmus": ("#081B33", "#1E1B4B", "#00F0FF"),
         "tony": ("#2B0615", "#7F1D1D", "#F43F5E"),
         "sprint": ("#240836", "#701A75", "#FACC15"),
-        "gbr": ("#090D16", "#1E293B", "#FF1E42"),
+        "gbr": ("#1A050B", "#450A0A", "#FF1E42"),
     }
     bg_a, bg_b, rim = bg_map[kind]
     for y in range(48):
@@ -1199,7 +1215,8 @@ def draw_portrait(kind: str) -> Image.Image:
 
     # Neon side rim bar
     rect(im, 1, 1, 2, 46, hex_rgba(rim, 180))
-    rect(im, 45, 1, 2, 46, hex_rgba("#00F0FF" if kind != "rasmus" else "#FF007F", 150))
+    right_rim = "#F59E0B" if kind == "gbr" else ("#FF007F" if kind == "rasmus" else "#00F0FF")
+    rect(im, 45, 1, 2, 46, hex_rgba(right_rim, 150))
 
     # Shoulders / Jacket bust with varsity collar & shading
     j_cols = {
@@ -1207,7 +1224,7 @@ def draw_portrait(kind: str) -> Image.Image:
         "rasmus": ("#312E81", "#818CF8", "#1E1B4B"),
         "tony": ("#9F1239", "#FB7185", "#4C0519"),
         "sprint": ("#86198F", "#F0ABFC", "#4A044E"),
-        "gbr": ("#0F172A", "#38BDF8", "#020617"),
+        "gbr": ("#1F0910", "#DC2626", "#090306"),
     }[kind]
     outlined_box(im, 6, 32, 36, 16, hex_rgba(j_cols[0]), OUTLINE, hex_rgba(j_cols[1]), hex_rgba(j_cols[2]), rounded=True)
     # Lapels & inner dark shirt
@@ -1275,12 +1292,27 @@ def draw_portrait(kind: str) -> Image.Image:
         rect(im, 27, 18, 5, 3, hex_rgba("#FEF08A"))
         outlined_box(im, 21, 24, 6, 6, hex_rgba("#FDF2F8"), OUTLINE)
         rect(im, 22, 27, 4, 2, OUTLINE)
-    else:  # gbr tactical helmet
-        pixel_ellipse(im, 24, 19, 13, 12, hex_rgba("#1E293B"), OUTLINE, hex_rgba("#64748B"), hex_rgba("#090D16"))
-        outlined_box(im, 13, 14, 22, 9, hex_rgba("#7F1D1D"), OUTLINE, hex_rgba("#FF1E42"))
-        rect(im, 15, 16, 18, 3, hex_rgba("#FCA5A5"))
-        outlined_box(im, 17, 24, 14, 8, hex_rgba("#0F172A"), OUTLINE, hex_rgba("#334155"))
-        rect(im, 20, 27, 8, 2, hex_rgba("#475569"))
+    else:  # Red Syndicate enforcer in Doberman/Hound mask
+        # Sharp dark ears
+        outlined_box(im, 12, 4, 5, 11, hex_rgba("#1F2937"), OUTLINE, hex_rgba("#475569"))
+        outlined_box(im, 31, 4, 5, 11, hex_rgba("#1F2937"), OUTLINE, hex_rgba("#475569"))
+        rect(im, 14, 7, 2, 6, hex_rgba("#7F1D1D"))
+        rect(im, 32, 7, 2, 6, hex_rgba("#7F1D1D"))
+        # Dark graphite hound head
+        pixel_ellipse(im, 24, 21, 11.5, 12, hex_rgba("#334155"), OUTLINE, hex_rgba("#64748B"), hex_rgba("#0F172A"))
+        # Crimson-amber glowing tactical eyes / brow
+        rect(im, 15, 16, 6, 2, OUTLINE)
+        rect(im, 27, 16, 6, 2, OUTLINE)
+        rect(im, 16, 18, 5, 3, hex_rgba("#FF1E42"))
+        rect(im, 27, 18, 5, 3, hex_rgba("#FF1E42"))
+        pset(im, 18, 19, hex_rgba("#FACC15"))
+        pset(im, 29, 19, hex_rgba("#FACC15"))
+        # Snout + fangs + crimson respirator scar/stripe
+        outlined_box(im, 17, 23, 14, 8, hex_rgba("#1E293B"), OUTLINE, hex_rgba("#475569"))
+        rect(im, 22, 23, 4, 2, OUTLINE)
+        rect(im, 19, 27, 2, 3, hex_rgba("#F8FAFC"))
+        rect(im, 27, 27, 2, 3, hex_rgba("#F8FAFC"))
+        rect(im, 21, 29, 6, 2, hex_rgba("#DC2626"))
 
     # Subtle frame border
     outlined_box(im, 0, 0, 48, 48, (0, 0, 0, 0), OUTLINE)

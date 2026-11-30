@@ -142,8 +142,8 @@ export class HotlineAudioSynth {
         this.triggerTone(340, 720, 0.11, 'sine', 0.18, now);
         break;
       case 'alarm':
-        this.triggerTone(640, 880, 0.18, 'sawtooth', 0.2, now);
-        this.triggerTone(880, 640, 0.18, 'sawtooth', 0.2, now + 0.19);
+        this.triggerTone(320, 220, 0.18, 'sawtooth', 0.2, now);
+        this.triggerTone(260, 195, 0.18, 'sawtooth', 0.2, now + 0.19);
         break;
       case 'victory':
         this.triggerTone(261.6, 261.6, 0.15, 'triangle', 0.24, now);
@@ -206,7 +206,7 @@ export class HotlineAudioSynth {
     }
 
     if (this.mood === 'ALERT' && step % 8 === 0) {
-      this.triggerTone(step === 0 ? 640 : 780, step === 0 ? 780 : 640, 0.12, 'sine', 0.06, when);
+      this.triggerTone(step === 0 ? 220 : 261.6, step === 0 ? 261.6 : 220, 0.12, 'triangle', 0.06, when);
     }
 
     if (this.mood === 'COMBAT') {

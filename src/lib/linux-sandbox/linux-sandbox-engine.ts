@@ -872,7 +872,7 @@ export class LinuxSandboxEngine {
         if (targetAbs === '/var/log/access.log') {
           this.flags.add('LOGS_CLEANED');
           return {
-            output: '[TAMPER SENSOR]: Удаление файла журнала /var/log/access.log вызвало аппаратную тревогу! Наряд ГБР выехал!',
+            output: '[TAMPER SENSOR]: Удаление файла журнала /var/log/access.log вызвало аппаратную тревогу! Бригада синдиката уже выехала!',
             exitCode: 0,
             noiseDelta: 0,
             effects: [{ type: 'TRIGGER_ALARM', reason: 'Аппаратный датчик: удаление /var/log/access.log' }],
