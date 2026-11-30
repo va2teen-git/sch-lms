@@ -282,8 +282,8 @@ export class HotlineAudioSynth {
       this.dsp.setFilterTarget(880, 1.3, 0.08);
       return;
     }
-    const baseOpen = this.mood === 'COMBAT' ? 18000 : this.mood === 'ALERT' ? 14500 + this.tension * 3500 : 12500;
-    this.dsp.setFilterTarget(baseOpen, 0.9, 0.12);
+    const baseOpen = this.mood === 'COMBAT' ? 18000 : this.mood === 'ALERT' ? 14500 + this.tension * 3500 : 9500;
+    this.dsp.setFilterTarget(baseOpen, 0.95, 0.12);
   }
 
   private ensureSequencerRunning(): void {
@@ -333,21 +333,21 @@ export class HotlineAudioSynth {
       this.dsp.triggerCrash(when, moodKey === 'combat' ? 0.24 : 0.16);
     }
 
-    // 2. Warm analog SuperSaw Pad (downbeat of every bar)
+    // 2. Dark Brooding Reese / SuperSaw Pad (downbeat of every bar)
     if (step === 0) {
-      const padVol = moodKey === 'combat' ? 0.16 : isBridge ? 0.28 : 0.24;
-      const padCut = track.timbre.padCutoff + (moodKey === 'alert' ? this.tension * 450 : moodKey === 'combat' ? 500 : 0);
+      const padVol = moodKey === 'combat' ? 0.2 : isBridge ? 0.3 : 0.26;
+      const padCut = track.timbre.padCutoff + (moodKey === 'alert' ? this.tension * 420 : moodKey === 'combat' ? 480 : 0);
       this.dsp.triggerPad(
         ctx.barChord.padChord,
         barSec * 0.96,
         when,
-        padVol * (0.7 + ctx.energy * 0.3),
+        padVol * (0.75 + ctx.energy * 0.25),
         padCut,
         track.timbre.padDetune
       );
     }
 
-    // 3. Moog / Prophet Resonant Bass
+    // 3. Heavy Chainsaw / Overdriven Resonant Bass
     const bassPattern = track.bassPatterns[moodKey];
     const bassOffset = bassPattern[step % 16];
     if (bassOffset !== null && bassOffset !== undefined && (!isIntro || step % 4 === 0)) {
@@ -355,12 +355,17 @@ export class HotlineAudioSynth {
       const bassCutoff =
         track.timbre.bassCutoff +
         (isChorusOrClimax ? 180 : 0) +
-        (moodKey === 'alert' ? this.tension * 260 : moodKey === 'combat' ? 320 : 0);
-      const bassVol = moodKey === 'combat' ? 0.34 : moodKey === 'alert' ? 0.3 : 0.26;
-      const bassDrive = moodKey === 'combat' ? Math.max(0.4, track.timbre.bassDrive) : track.timbre.bassDrive;
+        (moodKey === 'alert' ? this.tension * 280 : moodKey === 'combat' ? 360 : 0);
+      const bassVol = moodKey === 'combat' ? 0.4 : moodKey === 'alert' ? 0.36 : 0.32;
+      const bassDrive =
+        moodKey === 'combat'
+          ? 0.95
+          : moodKey === 'alert'
+            ? Math.max(0.75, track.timbre.bassDrive)
+            : track.timbre.bassDrive;
       this.dsp.triggerBass(
         bassMidi,
-        stepSec * 1.35,
+        stepSec * 1.4,
         when,
         bassVol,
         bassCutoff,
@@ -369,16 +374,16 @@ export class HotlineAudioSynth {
       );
     }
 
-    // 4. 2-Op FM Crystal Arp / Ostinato
+    // 4. Gritty Acid / Industrial Saw Arp
     const arpPattern = track.arpPatterns[moodKey];
     const arpIdx = arpPattern[step % 16];
     if (arpIdx !== null && arpIdx !== undefined) {
       const arpNotes = ctx.barChord.arpNotes;
       const arpMidi = arpNotes[arpIdx % arpNotes.length];
       const arpVol =
-        (isIntro ? 0.12 : moodKey === 'combat' ? 0.16 : 0.14) *
+        (isIntro ? 0.13 : moodKey === 'combat' ? 0.18 : 0.15) *
         (0.75 + ctx.energy * 0.25);
-      const arpCutoff = track.timbre.arpCutoff + (moodKey === 'alert' ? this.tension * 800 : 0);
+      const arpCutoff = track.timbre.arpCutoff + (moodKey === 'alert' ? this.tension * 750 : moodKey === 'combat' ? 600 : 0);
       const pan = ((step % 4) - 1.5) * 0.18;
       this.dsp.triggerArp(
         arpMidi,
@@ -392,7 +397,7 @@ export class HotlineAudioSynth {
       );
     }
 
-    // 5. Expressive Synthwave Lead (Chorus, Climax, or Combat riff)
+    // 5. Heavy Overdriven Darksynth Lead (Chorus, Climax, or Combat riff)
     if (!isBridge && (isChorusOrClimax || moodKey === 'combat')) {
       const phraseStep = (ctx.sectionBar % 4) * 16 + step;
       const phrase =
@@ -404,6 +409,12 @@ export class HotlineAudioSynth {
 
       const phraseStepWrapped = moodKey === 'combat' ? phraseStep % 32 : phraseStep;
       const leadDuck = this.terminalMuffled ? 0.45 : 1.0;
+      const leadDrive =
+        moodKey === 'combat'
+          ? 0.9
+          : moodKey === 'alert'
+            ? 0.65
+            : Math.max(0.45, track.timbre.bassDrive * 0.85);
 
       for (const note of phrase) {
         if (note.step === phraseStepWrapped) {
@@ -411,17 +422,18 @@ export class HotlineAudioSynth {
             note.midi,
             note.durSteps * stepSec,
             when,
-            0.22 * note.vel * leadDuck,
+            0.25 * note.vel * leadDuck,
             track.timbre.leadWave,
             track.timbre.leadCutoff,
             track.timbre.leadDetune,
-            -0.08
+            -0.08,
+            leadDrive
           );
         }
       }
     }
 
-    // 6. LinnDrum / 808 Drums & 80s Tom Fills
+    // 6. Crushing Industrial Drums & Thunderous Tom Fills
     const drums = track.drumStyle;
     const kickArr =
       moodKey === 'combat' ? drums.kickCombat : moodKey === 'alert' ? drums.kickAlert : drums.kickStealth;
@@ -435,17 +447,19 @@ export class HotlineAudioSynth {
 
     const kickVel = kickArr[step % 16] || 0;
     if (kickVel > 0 && (!isIntro || step === 0 || step === 8)) {
-      const scDepth = moodKey === 'combat' ? 0.42 : moodKey === 'alert' ? 0.34 : 0.24;
-      this.dsp.triggerKick(when, 0.42 * kickVel, scDepth);
+      const scDepth = moodKey === 'combat' ? 0.54 : moodKey === 'alert' ? 0.44 : 0.34;
+      const kickVol = moodKey === 'combat' ? 0.58 : moodKey === 'alert' ? 0.52 : 0.46;
+      this.dsp.triggerKick(when, kickVol * kickVel, scDepth);
     }
 
     if (fillHit) {
-      this.dsp.triggerTom(when, fillHit.tom, 0.26);
+      this.dsp.triggerTom(when, fillHit.tom, 0.32);
     } else {
       const snareVel = snareArr[step % 16] || 0;
       if (snareVel > 0 && !isIntro && (!isBridge || moodKey !== 'stealth')) {
-        const gatedAmt = moodKey === 'combat' ? 0.72 : moodKey === 'alert' ? 0.55 : 0.35;
-        this.dsp.triggerSnare(when, 0.32 * snareVel, gatedAmt);
+        const gatedAmt = moodKey === 'combat' ? 0.92 : moodKey === 'alert' ? 0.72 : 0.5;
+        const snareVol = moodKey === 'combat' ? 0.46 : moodKey === 'alert' ? 0.4 : 0.36;
+        this.dsp.triggerSnare(when, snareVol * snareVel, gatedAmt);
       }
     }
 
@@ -453,7 +467,7 @@ export class HotlineAudioSynth {
     if (hatVel > 0) {
       const open = step === 14 && moodKey !== 'stealth';
       const tensionBoost = moodKey === 'alert' ? 1 + this.tension * 0.25 : 1;
-      this.dsp.triggerHat(when, 0.14 * hatVel * tensionBoost, open);
+      this.dsp.triggerHat(when, 0.15 * hatVel * tensionBoost, open);
     }
   }
 }
