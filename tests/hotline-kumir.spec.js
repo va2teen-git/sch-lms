@@ -113,6 +113,17 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     await page.locator('#hk-code-editor').fill('нц 3 раз\nвправо\nкц');
     await expect(page.locator('#hk-algo-advisor')).toBeHidden();
 
+    // Progressive 3-tier Senior Radio Advisor button (#hk-btn-hint)
+    await expect(page.locator('#hk-btn-hint')).toContainText('1/3');
+    await page.locator('#hk-btn-hint').click();
+    await expect(page.locator('#hk-algo-advisor')).toBeVisible();
+    await expect(page.locator('#hk-algo-advisor')).toContainText('[1/3]');
+    await expect(page.locator('#hk-btn-hint')).toContainText('2/3');
+    await page.locator('#hk-btn-hint').click();
+    await expect(page.locator('#hk-algo-advisor')).toContainText('[2/3]');
+    await page.locator('#hk-btn-hint').click();
+    await expect(page.locator('#hk-algo-advisor')).toContainText('[3/3]');
+
     const layoutOk = await page.evaluate(() => {
       const doc = document.documentElement;
       const editorPane = document.getElementById('hk-editor-pane').getBoundingClientRect();
@@ -277,9 +288,22 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     // Level 1
     const tel1Promise = page.waitForResponse((r) => r.url().includes('/api/hotline-kumir/progress') && r.status() === 200);
     await enterEditorRun(page, 'вверх; вверх\nнц 4 раз\nвправо\nкц\nподключиться');
-    await runLinuxInModal(page, ['ls -la', 'cat .gate.conf', 'unlock 4821']);
+    await expect(page.locator('#hk-terminal-overlay')).toBeVisible();
+    await expect(page.locator('#hk-term-output')).toContainText('КПП-01');
+    await page.locator('#hk-term-coach').click();
+    await expect(page.locator('#hk-term-advisor')).toBeVisible();
+    await expect(page.locator('#hk-term-advisor')).toContainText('[1/3]');
+    const termIn = page.locator('#hk-term-input');
+    for (const c of ['ls -la', 'gatectl status', 'cat .gate.conf', 'unlock 4821']) {
+      await termIn.fill(c);
+      await termIn.press('Enter');
+    }
+    await page.locator('#hk-term-close').click();
+    await expect(page.locator('#hk-terminal-overlay')).toBeHidden();
     await enterEditorRun(page, 'нц 10 раз\nвправо\nкц\nпометить\nвправо; вправо; вправо\nнц 4 раз\nвниз\nкц');
     await expect(page.locator('#hk-result-overlay')).toBeVisible();
+    await expect(page.locator('#hk-result-debrief')).toBeVisible();
+    await expect(page.locator('#hk-result-debrief')).toContainText('Старший:');
     await tel1Promise;
 
     // Clear localStorage level cache & reload -> server SQLite state must resume directly at Level 2!
@@ -294,10 +318,12 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     await expect(page.locator('#hk-radio-budget')).toContainText('ЭФИР: 0/6');
     await expect(page.locator('#hk-mission-objectives')).toContainText('Заказ Старшего');
 
-    // Level 2
-    await enterEditorRun(page, 'нц 5 раз\nвправо\nкц\nвниз; подключиться');
+    // Level 2 (inspect mandatory badge clue l2-urn, then terminal, relay & lift)
+    await enterEditorRun(page, 'нц 6 раз\nвправо\nкц\nосмотреть сверху\nвлево; вниз; подключиться');
     await runLinuxInModal(page, [
       'cat ~/.bash_history',
+      'camctl status',
+      'laserctl status',
       'cd /srv/desk',
       'grep -i token .env',
       'camctl off cam-01 NEON-774',
@@ -305,29 +331,31 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     ]);
     await enterEditorRun(page, 'вверх\nнц 5 раз\nвправо\nкц\nнц 5 раз\nвниз\nкц\nпометить\nнц 5 раз\nвверх\nкц\nнц 9 раз\nвправо\nкц\nвниз');
     await expect(page.locator('#hk-result-overlay')).toBeVisible();
+    await expect(page.locator('#hk-result-debrief')).toContainText('Старший:');
 
-    // Level 3
+    // Level 3 (3-tile cable bus, split vault_unlock A03 + MEOA-902)
     await page.locator('#hk-btn-next-level').click();
+    await expect(page.locator('#hk-briefing-text')).toContainText('Неон-Плаз');
     await page.locator('#hk-btn-start-mission').click();
     await enterEditorRun(
       page,
       'нц 4 раз\nвправо\nкц\nвверх\nнц 5 раз\nвправо\nкц\nвниз; укрыться; бросить вправо; вниз; вправо; вправо; вниз; подключиться'
     );
     await runLinuxInModal(page, [
+      'chmod +r /opt/vault/coords.txt',
+      'cat /opt/vault/coords.txt',
       'find /home -name "*.dmp"',
       'strings /home/analyst/.cache/core.dmp | grep PASS',
       'echo TUVPQS05MDI= | base64 -d',
-      'chmod +r /opt/vault/coords.txt',
-      'cat /opt/vault/coords.txt',
-      'vault_unlock MEOA-902',
+      'vault_unlock A03 MEOA-902',
     ]);
     await enterEditorRun(
       page,
-      'вниз; вниз; вниз\nнц 6 раз\nвправо\nкц\nпометить\nвлево; влево; вверх; выбить дверь вверх; вверх; вверх\nнц 5 раз\nвправо\nкц'
+      'вниз; вниз; вниз\nнц 3 раз\nвправо\nкц\nнц 3 раз\nвправо\nпометить\nкц\nвлево; влево; вверх; выбить дверь вверх; вверх; вверх\nнц 5 раз\nвправо\nкц'
     );
     await expect(page.locator('#hk-result-overlay')).toBeVisible();
 
-    // Level 4 (2 relays)
+    // Level 4 (2 relays, sudo gridctl --port 9090, cron 777 append)
     await page.locator('#hk-btn-next-level').click();
     await page.locator('#hk-btn-start-mission').click();
     await enterEditorRun(page, 'нц 4 раз\nвправо\nкц\nнц 5 раз\nвниз\nкц\nнц 8 раз\nвправо\nкц\nподключиться');
@@ -335,8 +363,8 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
       'ps aux',
       'ss -tulpn',
       'sudo -l',
-      'gridctl reset --no-alarm',
-      'tar -czf /mnt/usb/audit.tar.gz /srv/secret',
+      'sudo gridctl reset --port 9090 --no-alarm',
+      'echo "tar -czf /mnt/usb/audit.tar.gz /srv/secret" >> /opt/scripts/backup.sh',
     ]);
     await enterEditorRun(
       page,

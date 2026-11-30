@@ -38,9 +38,16 @@ export interface LinuxExecResult {
   manualTopic?: string;
 }
 
+export interface LinuxWorldStatus {
+  cameras: Array<{ id: string; enabled: boolean }>;
+  lasers: Array<{ id: string; enabled: boolean }>;
+  doors: Array<{ id: string; open: boolean }>;
+}
+
 export interface LinuxCustomCommandContext {
   flags: Set<string>;
   vfsRoot: VfsDirNode;
+  getWorldStatus?: () => LinuxWorldStatus;
 }
 
 export interface LinuxCustomCommandResult {
@@ -49,6 +56,11 @@ export interface LinuxCustomCommandResult {
   noiseDelta?: number;
   setFlags?: string[];
   effects?: LinuxWorldEffect[];
+}
+
+export interface LinuxCronHook {
+  scriptPath: string;
+  onWrite: (content: string, ctx: LinuxCustomCommandContext) => LinuxCustomCommandResult | null;
 }
 
 export interface LinuxLevelConfig {
@@ -62,6 +74,9 @@ export interface LinuxLevelConfig {
   sockets: string[];
   honeypotPaths: string[];
   requiredFlags: string[];
+  motd?: string;
+  allowedSudoCommands?: string[];
+  cronHook?: LinuxCronHook;
   customCommands: Record<
     string,
     (args: string[], ctx: LinuxCustomCommandContext) => LinuxCustomCommandResult

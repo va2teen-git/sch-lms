@@ -3,15 +3,15 @@ import { HotlineAudioSynth, type CassetteTrackId } from './audio-synth.ts';
 import type { CameraMode } from './camera.ts';
 import { HotlineGameEngine } from './game-engine.ts';
 import { KUMIR_HELP_SECTIONS, resolveHelpSectionId } from './kumir-help.ts';
-import { analyzeKumirDraft } from './kumir-interpreter.ts';
 import { HotlineCanvasRenderer } from './renderer.ts';
+import { getContextualHint, getDraftAdvice, type HintTier } from './smart-advisor.ts';
 import { CyberTerminalView } from '../terminal/cyber-terminal-view.ts';
 import {
   closeLinuxHelpModal,
   isLinuxHelpModalOpen,
   openLinuxHelpModal,
 } from '../terminal/linux-help-modal.ts';
-import type { LevelResult, MaskId, WorldEvent, WorldSnapshot } from './types.ts';
+import type { LevelResult, MaskId, StyleBadge, WorldEvent, WorldSnapshot } from './types.ts';
 
 declare global {
   interface Window {
@@ -121,6 +121,7 @@ export function initHotlineKumirController(
   const trackLabelEl = root.querySelector<HTMLElement>('#hk-track-label');
   const btnMute = root.querySelector<HTMLButtonElement>('#hk-btn-mute');
   const btnOpenTerm = root.querySelector<HTMLButtonElement>('#hk-btn-open-term');
+  const btnHint = root.querySelector<HTMLButtonElement>('#hk-btn-hint');
 
   // Camera & portrait controls
   const tileCoordsEl = root.querySelector<HTMLElement>('#hk-tile-coords');
@@ -151,6 +152,8 @@ export function initHotlineKumirController(
   const termHeaderStatus = root.querySelector<HTMLElement>('#hk-term-perimeter');
   const btnTermClose = root.querySelector<HTMLButtonElement>('#hk-term-close');
   const btnTermHelp = root.querySelector<HTMLButtonElement>('#hk-term-help');
+  const btnTermCoach = root.querySelector<HTMLButtonElement>('#hk-term-coach');
+  const termAdvisorEl = root.querySelector<HTMLDivElement>('#hk-term-advisor');
 
   const termView = new CyberTerminalView({
     windowEl: termWindowEl,
@@ -165,6 +168,7 @@ export function initHotlineKumirController(
   const resultTitleEl = root.querySelector<HTMLElement>('#hk-result-title');
   const resultGradeEl = root.querySelector<HTMLElement>('#hk-result-grade');
   const resultStyleEl = root.querySelector<HTMLElement>('#hk-result-style');
+  const resultDebriefEl = root.querySelector<HTMLElement>('#hk-result-debrief');
   const resultStatsEl = root.querySelector<HTMLElement>('#hk-result-stats');
   const btnNextLevel = root.querySelector<HTMLButtonElement>('#hk-btn-next-level');
   const btnRetryLevel = root.querySelector<HTMLButtonElement>('#hk-btn-retry-level');
@@ -217,6 +221,44 @@ export function initHotlineKumirController(
   let levelOverriddenByTest = false;
   let selectedClueIndex: number | null = null;
   let lastCollectedCount = 0;
+  let lastCompletedStyle: StyleBadge | null = null;
+  let currentBriefingText = engine.getSnapshot().briefingText;
+  let hintStageKey = '';
+  let hintTier: HintTier = 1;
+  let termHintStageKey = '';
+  let termHintTier: HintTier = 1;
+  let linuxErrorStreak = 0;
+  let lastLinuxCmd = '';
+  let lastLinuxErr = '';
+  let consecutiveTimeouts = 0;
+  let motdShownForLevel = false;
+
+  const getCurrentLevelDef = () =>
+    HOTLINE_KUMIR_LEVELS.find((l) => l.id === currentLevelId) || HOTLINE_KUMIR_LEVELS[0];
+
+  const showAdvisorBanner = (text: string, tone: 'amber' | 'cyan' | 'emerald' | 'red' | 'pink') => {
+    if (!algoAdvisorEl) return;
+    const toneMap = {
+      amber: 'bg-amber-950/90 border-amber-500 text-amber-200',
+      cyan: 'bg-cyan-950/90 border-cyan-500 text-cyan-200',
+      emerald: 'bg-emerald-950/95 border-emerald-500 text-emerald-200',
+      red: 'bg-red-950/95 border-red-500 text-red-200',
+      pink: 'bg-pink-950/95 border-pink-500 text-pink-200',
+    };
+    algoAdvisorEl.textContent = text;
+    algoAdvisorEl.className = `shrink-0 px-2.5 py-1 border-t text-[11px] font-bold rounded-0 ${toneMap[tone]}`;
+  };
+
+  const showTermAdvisorBanner = (text: string, tone: 'amber' | 'cyan' | 'pink') => {
+    if (!termAdvisorEl) return;
+    const toneMap = {
+      amber: 'bg-amber-950/90 border-amber-500/80 text-amber-200',
+      cyan: 'bg-cyan-950/90 border-cyan-500/80 text-cyan-200',
+      pink: 'bg-pink-950/90 border-pink-500/80 text-pink-200',
+    };
+    termAdvisorEl.textContent = text;
+    termAdvisorEl.className = `mb-1 px-2 py-1 border text-[11px] font-bold rounded-0 ${toneMap[tone]}`;
+  };
 
   const CLUE_ICONS: Record<string, string> = {
     urn: '🗑',
@@ -402,6 +444,7 @@ export function initHotlineKumirController(
   const openTerminalModal = () => {
     engine.enterTerminal();
     const snap = engine.getSnapshot();
+    const lvlDef = getCurrentLevelDef();
     if (termOverlay) {
       termOverlay.classList.remove('hidden');
       termOverlay.classList.add('flex');
@@ -414,6 +457,13 @@ export function initHotlineKumirController(
         'ct-boot'
       );
     }
+    if (!motdShownForLevel && lvlDef.linuxConfig.motd) {
+      termView.appendLine(lvlDef.linuxConfig.motd, 'accent');
+      motdShownForLevel = true;
+    }
+    termHintTier = 1;
+    termHintStageKey = '';
+    if (termAdvisorEl) termAdvisorEl.classList.add('hidden');
     setTimeout(() => termView.focus(), 20);
     updateUi(snap, []);
   };
@@ -439,6 +489,10 @@ export function initHotlineKumirController(
       if (resultTitleEl) resultTitleEl.textContent = 'БОЕЦ ОГЛУШЁН БРИГАДОЙ СИНДИКАТА';
       if (resultGradeEl) resultGradeEl.textContent = 'KO';
       if (resultStyleEl) resultStyleEl.textContent = 'ПОРАЖЕНИЕ';
+      if (resultDebriefEl) {
+        resultDebriefEl.textContent = '';
+        resultDebriefEl.classList.add('hidden');
+      }
       if (resultStatsEl) {
         resultStatsEl.textContent =
           'Бойцы враждующего синдиката перехватили тебя. Нажми [R] или «Повторить» для мгновенного перезапуска сцены!';
@@ -449,6 +503,8 @@ export function initHotlineKumirController(
 
     const res = snap.lastResult;
     if (!res) return;
+    lastCompletedStyle = res.styleBadge;
+    const lvlDef = HOTLINE_KUMIR_LEVELS.find((l) => l.id === res.levelId);
     if (resultTitleEl) resultTitleEl.textContent = `МИССИЯ ${res.levelId} ВЫПОЛНЕНА`;
     if (resultGradeEl) resultGradeEl.textContent = res.grade;
     if (resultStyleEl) {
@@ -458,6 +514,15 @@ export function initHotlineKumirController(
         COMBAT: 'ВЫШИБАЛА (COMBAT)',
       };
       resultStyleEl.textContent = styleMap[res.styleBadge];
+    }
+    if (resultDebriefEl) {
+      const debrief = lvlDef?.debriefings?.[res.styleBadge] || '';
+      if (debrief) {
+        resultDebriefEl.textContent = debrief;
+        resultDebriefEl.classList.remove('hidden');
+      } else {
+        resultDebriefEl.classList.add('hidden');
+      }
     }
     if (resultStatsEl) {
       const radioText =
@@ -573,7 +638,7 @@ export function initHotlineKumirController(
       if (snap.alarmTriggered || snap.gbrSpawned) {
         etaTrackerEl.classList.remove('hidden');
         etaTextEl.textContent = snap.gbrSpawned
-          ? 'БРИГАДА СИНДИКАТА ПРОРВАЛАСЬ ЧЕРЕЗ ГЛАВНЫЙ ВХОД! УХОДИ ЧЕРЕЗ ЛАЗ (E)'
+          ? `БРИГАДА СИНДИКАТА ПРОРВАЛАСЬ ЧЕРЕЗ ГЛАВНЫЙ ВХОД! УХОДИ ЧЕРЕЗ ${snap.exitLabel.toUpperCase()}`
           : `БРИГАДА СИНДИКАТА ПРИБУДЕТ ЧЕРЕЗ: ${snap.gbrEtaTurns} ХОД. (${snap.gbrEtaSec} С)`;
         const progressIdx = snap.gbrSpawned
           ? 4
@@ -609,13 +674,13 @@ export function initHotlineKumirController(
 
     if (statusObjEl) {
       const hackTxt = snap.hackCompleted ? 'ПК: ВЗЛОМАН ✓' : 'ПК: ЗАКРЫТ';
-      const paintTxt = `МЕТКИ (*): ${snap.paintedCount}/${snap.requiredPaintCount}`;
-      const exitTxt = snap.exitUnlocked ? 'ВЫХОД: ОТКРЫТ → E' : 'ВЫХОД: ЗАБЛОКИРОВАН';
+      const paintTxt = `УЗЛЫ (*): ${snap.paintedCount}/${snap.requiredPaintCount}`;
+      const exitTxt = snap.exitUnlocked ? `${snap.exitLabel}: ОТКРЫТ` : 'ВЫХОД: ЗАБЛОКИРОВАН';
       statusObjEl.textContent = `${hackTxt}  |  ${paintTxt}  |  ${exitTxt}`;
     }
 
     if (missionDescEl) {
-      missionDescEl.textContent = snap.briefingText;
+      missionDescEl.textContent = currentBriefingText || snap.briefingText;
     }
 
     if (missionObjectivesEl) {
@@ -624,15 +689,15 @@ export function initHotlineKumirController(
         {
           done: snap.hackCompleted,
           text: snap.hackCompleted
-            ? '✓ Взломан служебный ПК (T)'
-            : '○ Подойти к ПК (T) и ввести «подключиться»',
+            ? `✓ ${snap.terminalTaskLabel}`
+            : `○ ${snap.terminalTaskLabel} («подключиться»)`,
         },
         {
           done: snap.paintedCount >= snap.requiredPaintCount,
           text:
             snap.paintedCount >= snap.requiredPaintCount
-              ? `✓ ЭМИ-реле (*): ${snap.paintedCount}/${snap.requiredPaintCount}`
-              : `○ ЭМИ-реле (*): ${snap.paintedCount}/${snap.requiredPaintCount} — команда «пометить»`,
+              ? `✓ ${snap.relayLabel}: ${snap.paintedCount}/${snap.requiredPaintCount}`
+              : `○ ${snap.relayLabel}: ${snap.paintedCount}/${snap.requiredPaintCount} — «пометить» (${snap.relayPurpose})`,
         },
       ];
       if (snap.interactables.length > 0) {
@@ -643,7 +708,7 @@ export function initHotlineKumirController(
           done: reqDone,
           text:
             snap.requiredInteractableCount > 0
-              ? `○ Собрать улики [?]: ${snap.inspectedCount}/${snap.requiredInteractableCount} («осмотреть»)`
+              ? `${reqDone ? '✓' : '○'} Собрать обязательные улики [?]: ${snap.interactables.filter((i) => i.required && i.inspected).length}/${snap.requiredInteractableCount} («осмотреть»)`
               : `• Объекты интерьера [?]: ${snap.inspectedCount}/${snap.interactables.length} («осмотреть»)`,
           tone: 'text-amber-300',
         });
@@ -651,8 +716,8 @@ export function initHotlineKumirController(
       rows.push({
         done: snap.exitUnlocked && snap.phase === 'EXTRACTION',
         text: snap.exitUnlocked
-          ? '✓ Лаз в заборе (E) открыт — двигайся к эвакуации'
-          : '○ Лаз в заборе (E) откроется после выполнения целей',
+          ? `✓ ${snap.exitLabel} открыт — двигайся к эвакуации`
+          : `○ ${snap.exitLabel} откроется после выполнения целей`,
       });
       rows.push({
         done: snap.algoContractCompleted,
@@ -672,14 +737,20 @@ export function initHotlineKumirController(
     if (algoAdvisorEl && events.length > 0) {
       const interceptEv = events.find((ev) => ev.type === 'RADIO_INTERCEPT');
       const perkEv = events.find((ev) => ev.type === 'ALGO_PERK');
+      const relayEv = events.find((ev) => ev.type === 'TILE_PAINTED' && Boolean(ev.label));
+      const timeoutEv = events.find((ev) => ev.type === 'TURN_TIMEOUT');
+      if (timeoutEv) {
+        consecutiveTimeouts++;
+      }
       if (interceptEv && interceptEv.label) {
-        algoAdvisorEl.textContent = interceptEv.label;
-        algoAdvisorEl.className =
-          'shrink-0 px-2.5 py-1 bg-red-950/95 border-t border-red-500 text-[11px] font-bold text-red-200 rounded-0';
+        showAdvisorBanner(interceptEv.label, 'red');
       } else if (perkEv && perkEv.label) {
-        algoAdvisorEl.textContent = perkEv.label;
-        algoAdvisorEl.className =
-          'shrink-0 px-2.5 py-1 bg-emerald-950/95 border-t border-emerald-500 text-[11px] font-bold text-emerald-200 rounded-0';
+        showAdvisorBanner(perkEv.label, 'emerald');
+      } else if (relayEv && relayEv.label) {
+        showAdvisorBanner(relayEv.label, 'emerald');
+      } else if (timeoutEv && consecutiveTimeouts >= 2) {
+        const hint = getContextualHint(snap, getCurrentLevelDef(), 1);
+        showAdvisorBanner(hint.text, hint.tone);
       }
     }
 
@@ -752,14 +823,34 @@ export function initHotlineKumirController(
     alertReported = false;
     selectedClueIndex = null;
     lastCollectedCount = 0;
+    hintStageKey = '';
+    hintTier = 1;
+    termHintStageKey = '';
+    termHintTier = 1;
+    linuxErrorStreak = 0;
+    lastLinuxCmd = '';
+    lastLinuxErr = '';
+    consecutiveTimeouts = 0;
+    motdShownForLevel = false;
     engine = new HotlineGameEngine(levelId, mask, baseSeed + levelId);
     const lvlDef = HOTLINE_KUMIR_LEVELS.find((l) => l.id === levelId) || HOTLINE_KUMIR_LEVELS[0];
+    currentBriefingText =
+      lvlDef.briefingAdaptive && lastCompletedStyle
+        ? lastCompletedStyle === 'GHOST'
+          ? lvlDef.briefingAdaptive.afterGhost
+          : lvlDef.briefingAdaptive.afterAlert
+        : lvlDef.briefingText;
 
     if (levelBadgeEl) levelBadgeEl.textContent = `Ур.${lvlDef.id}/5: ${lvlDef.title}`;
+    if (btnHint) btnHint.textContent = '📻 СОВЕТ 1/3';
     codeEditor.value = lvlDef.starterCode;
     if (algoAdvisorEl) {
       algoAdvisorEl.textContent = '';
       algoAdvisorEl.classList.add('hidden');
+    }
+    if (termAdvisorEl) {
+      termAdvisorEl.textContent = '';
+      termAdvisorEl.classList.add('hidden');
     }
     termView.clear();
     closeLinuxHelpModal('hk-term-help-overlay');
@@ -784,7 +875,7 @@ export function initHotlineKumirController(
       briefingOverlay.classList.add('flex');
       if (briefingTitleEl) briefingTitleEl.textContent = `УРОВЕНЬ ${lvlDef.id}: ${lvlDef.title.toUpperCase()}`;
       if (briefingTimeEl) briefingTimeEl.textContent = `СТАРШИЙ // АВТООТВЕТЧИК ${lvlDef.briefingTime}`;
-      if (briefingTextEl) briefingTextEl.textContent = lvlDef.briefingText;
+      if (briefingTextEl) briefingTextEl.textContent = currentBriefingText;
       if (briefingCurriculumEl) briefingCurriculumEl.textContent = lvlDef.curriculumRef;
       maskButtons.forEach((b) => {
         const isSel = b.dataset.maskChoice === selectedMask;
@@ -810,6 +901,7 @@ export function initHotlineKumirController(
 
   const runCode = async (): Promise<void> => {
     audio.unlock();
+    consecutiveTimeouts = 0;
     if (renderer.getCameraState().mode === 'FREE') {
       renderer.setCameraMode('FOLLOW');
       syncCameraButtons();
@@ -914,6 +1006,7 @@ export function initHotlineKumirController(
 
   btnStep?.addEventListener('click', () => {
     audio.unlock();
+    consecutiveTimeouts = 0;
     const snap = engine.getSnapshot();
     if (snap.phase === 'BRIEFING') engine.startMission();
     const prep = engine.prepareProgramTurn(codeEditor.value);
@@ -964,6 +1057,45 @@ export function initHotlineKumirController(
     closeTerminalModal();
   });
 
+  btnHint?.addEventListener('click', () => {
+    const snap = engine.getSnapshot();
+    const lvlDef = getCurrentLevelDef();
+    const probe = getContextualHint(snap, lvlDef, 1);
+    if (probe.stageKey !== hintStageKey) {
+      hintStageKey = probe.stageKey;
+      hintTier = 1;
+    } else {
+      hintTier = hintTier === 1 ? 2 : hintTier === 2 ? 3 : 1;
+    }
+    const hint = getContextualHint(snap, lvlDef, hintTier);
+    showAdvisorBanner(hint.text, hint.tone);
+    const nextTier = hintTier === 1 ? 2 : hintTier === 2 ? 3 : 1;
+    btnHint.textContent = `📻 СОВЕТ ${nextTier}/3`;
+  });
+
+  btnTermCoach?.addEventListener('click', () => {
+    const snap = engine.getSnapshot();
+    const lvlDef = getCurrentLevelDef();
+    const probe = getContextualHint(snap, lvlDef, 1, {
+      inTerminal: true,
+      lastLinuxErr,
+      lastLinuxCmd,
+    });
+    if (probe.stageKey !== termHintStageKey) {
+      termHintStageKey = probe.stageKey;
+      termHintTier = 1;
+    } else {
+      termHintTier = termHintTier === 1 ? 2 : termHintTier === 2 ? 3 : 1;
+    }
+    const hint = getContextualHint(snap, lvlDef, termHintTier, {
+      inTerminal: true,
+      lastLinuxErr,
+      lastLinuxCmd,
+    });
+    showTermAdvisorBanner(hint.text, hint.tone);
+    termView.focus();
+  });
+
   btnHelpClose?.addEventListener('click', () => {
     closeHelpModal();
   });
@@ -986,11 +1118,9 @@ export function initHotlineKumirController(
 
   const updateDraftAdvisor = () => {
     if (!algoAdvisorEl) return;
-    const draft = analyzeKumirDraft(codeEditor.value);
-    if (draft.maxConsecutiveSameMove >= 3 && draft.repeatedDirRu) {
-      algoAdvisorEl.textContent = `Совет Старшего: ${draft.maxConsecutiveSameMove}× «${draft.repeatedDirRu}» подряд — сверни в «нц ${draft.maxConsecutiveSameMove} раз ${draft.repeatedDirRu} кц» (меньше шума в эфире!)`;
-      algoAdvisorEl.className =
-        'shrink-0 px-2.5 py-1 bg-amber-950/90 border-t border-amber-500 text-[11px] font-bold text-amber-200 rounded-0';
+    const advice = getDraftAdvice(codeEditor.value, engine.getSnapshot());
+    if (advice) {
+      showAdvisorBanner(advice.text, advice.tone);
     } else {
       algoAdvisorEl.classList.add('hidden');
     }
@@ -1035,6 +1165,7 @@ export function initHotlineKumirController(
     onCommand: (cmd) => {
       const lx = engine.getLinuxEngine();
       termView.appendCommand(lx.getPrompt(), cmd);
+      lastLinuxCmd = cmd;
       const res = engine.execLinuxCommand(cmd);
       if (res.result.clearScreen) {
         termView.clear();
@@ -1047,11 +1178,30 @@ export function initHotlineKumirController(
           termView.flashError();
         }
       }
+      if (!res.result.clearScreen && !res.result.openManual) {
+        if (res.result.exitCode !== 0) {
+          linuxErrorStreak++;
+          lastLinuxErr = res.result.output || '';
+          if (linuxErrorStreak >= 2 && !res.snapshot.hackCompleted) {
+            const autoHint = getContextualHint(res.snapshot, getCurrentLevelDef(), 1, {
+              inTerminal: true,
+              lastLinuxErr,
+              lastLinuxCmd,
+            });
+            showTermAdvisorBanner(autoHint.text, autoHint.tone);
+          }
+        } else {
+          linuxErrorStreak = 0;
+          lastLinuxErr = '';
+          if (termAdvisorEl) termAdvisorEl.classList.add('hidden');
+        }
+      }
       if (res.result.objectiveCompletedNow) {
-        termView.appendLine(
-          '[УСПЕХ]: Задача узла выполнена! Закройте терминал и двигайтесь к эвакуации (ВЫХ).',
-          'accent'
-        );
+        const nextGoalMsg =
+          res.snapshot.paintedCount < res.snapshot.requiredPaintCount
+            ? `[УСПЕХ]: Задача узла выполнена! Закройте терминал и активируйте ${res.snapshot.relayLabel}.`
+            : `[УСПЕХ]: Задача узла выполнена! Закройте терминал и двигайтесь к выходу: ${res.snapshot.exitLabel}.`;
+        termView.appendLine(nextGoalMsg, 'accent');
       }
       updateUi(res.snapshot, res.events);
     },

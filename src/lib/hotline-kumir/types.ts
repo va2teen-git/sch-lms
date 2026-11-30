@@ -368,6 +368,17 @@ export interface InteractableState extends InteractableDefinition {
   inspected: boolean;
 }
 
+export interface RelayEffectSpec {
+  x?: number;
+  y?: number;
+  disableCameraId?: string;
+  disableLaserId?: string;
+  unlockDoorId?: string;
+  reduceNoise?: number;
+  distractPatrolId?: string;
+  message: string;
+}
+
 export interface LevelDefinition {
   id: number;
   slug: string;
@@ -379,7 +390,18 @@ export interface LevelDefinition {
   tpr: number;
   briefingTime: string;
   briefingText: string;
+  briefingAdaptive?: {
+    afterGhost: string;
+    afterAlert: string;
+  };
+  debriefings: Record<StyleBadge, string>;
   missionSummary?: string;
+  relayLabel: string;
+  relayPurpose: string;
+  relayEffects?: RelayEffectSpec[];
+  allRelaysEffect?: RelayEffectSpec;
+  exitLabel: string;
+  terminalTaskLabel: string;
   asciiMap: string[];
   turnTimerStealthSec: number;
   turnTimerAlertSec: number;
@@ -411,6 +433,12 @@ export interface WorldSnapshot {
   levelTitle: string;
   missionSummary: string;
   briefingText: string;
+  relayLabel: string;
+  relayPurpose: string;
+  exitLabel: string;
+  terminalTaskLabel: string;
+  lastRelayMessage: string | null;
+  missingLinuxFlags: string[];
   theme: LevelThemeId;
   mask: MaskId;
   phase: GamePhase;

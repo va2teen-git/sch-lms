@@ -47,9 +47,29 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
     tpr: 0.54,
     briefingTime: '00:14',
     missionSummary:
-      'Пройди через главный вход в сторожку, взломай ПК (T), поставь ЭМИ-метку (*) во дворе и уходи через лаз в заборе (E). Предметы [?] — командой «осмотреть».',
+      'Зайди в сторожку, взломай ПК поста (T) для открытия шлюза, обесточь силовой щиток ворот (*) и уйди через ворота хоздвора (E).',
     briefingText:
-      'На связи Старший. Расклад такой: чужой «Красный Синдикат» выставил свой КПП на границе нашего района и перехватил уличную сеть. Ты припарковал купе у их въезда — отбивай мне рапорт шифром на пейджер, и я веду тебя по точке. Зайди через главный вход в сторожку, подключись к дежурному ПК (T), вытащи PIN из скрытого конфига в Linux-терминале, открой шлюз (D), поставь ЭМИ-метку (*) на реле во дворе и уходи через лаз в заборе (E). Поднимешь шухер — к главному входу тут же подлетит чёрный бус с бригадой синдиката.',
+      'На связи Старший. Расклад такой: «Красный Синдикат» захватил районную магистраль связи и в 05:00 включит полную блокировку сектора — у нас ровно ночь до рассвета. Звериная маска скроет лицо от их системы распознавания. Начинаем с окраины: они выставили КПП-01 на границе района. Зайди в сторожку, подключись к дежурному ПК (T), вытащи актуальный PIN шлюза из скрытой конфигурации, обесточь во дворе силовой щиток ворот (*) — он погасит камеру и снимет электрозамок — и уходи через ворота хоздвора (E). Поднимешь шум — к въезду тут же подлетит чёрный бус с бригадой синдиката.',
+    debriefings: {
+      GHOST:
+        'Старший: Чистая работа. Шлюз вскрыт, щиток погашен, камера ослепла — в «Красном Синдикате» даже не поняли, что периметр уже прорван. Из перехваченных логов КПП всплыл адрес их фасадного штаба — бизнес-центра «Неон-Плаза». Выдвигаемся.',
+      ESCAPE:
+        'Старший: Успел вырваться буквально перед носом у их буса! Данные КПП у нас, маршрут на бизнес-центр «Неон-Плаза» открыт — только теперь район на ушах.',
+      COMBAT:
+        'Старший: Жёстко, но результативно — передовой дозор синдиката уложен на асфальт. Забираем ключи маршрутизации и едем дальше к «Неон-Плазе».',
+    },
+    relayLabel: 'Силовой щиток ворот (*)',
+    relayPurpose: 'Обесточивает дворовую камеру и снимает электрозамок ворот хоздвора',
+    relayEffects: [
+      {
+        x: 15,
+        y: 3,
+        disableCameraId: 'cam-kpp',
+        message: 'Силовой щиток (*) обесточен — дворовая камера погасла, замок ворот хоздвора снят!',
+      },
+    ],
+    exitLabel: 'Ворота хоздвора (E)',
+    terminalTaskLabel: 'Взломать ПК поста (T): найти актуальный PIN и открыть шлюз',
     asciiMap: [
       '####################',
       '#....#WW#WW#.......#',
@@ -105,7 +125,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 2,
         category: 'urn',
         name: 'Офисная урна',
-        inspectText: 'Скомканный лист смены: скрытый конфиг .gate.conf виден по команде ls -la.',
+        inspectText: 'Скомканный лист смены: «Старый конфиг убран в архив, рабочий PIN перенесли в скрытый .gate.conf».',
         drawIcon: 'urn',
       },
       {
@@ -114,7 +134,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 2,
         category: 'crate',
         name: 'Металлический шкаф',
-        inspectText: 'Журнал КПП: шлюз D(11,3) открывается с дежурного ПК (T) командой unlock.',
+        inspectText: 'Журнал дежурств КПП: «Внутренний шлюз открывается с дежурного терминала командой unlock; архивный код больше не действует».',
       },
       {
         id: 'l1-sofa',
@@ -122,7 +142,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 9,
         category: 'furniture',
         name: 'Кожаный диван',
-        inspectText: 'Под подушкой заметка: камера (11,7) светит вправо на (12..13,7) — обходи сверху.',
+        inspectText: 'Под подушкой памятка смены: «Южная камера во дворе бьёт ровно вдоль забора, слепая зона — ближе к северной стене».',
       },
       {
         id: 'l1-palm',
@@ -130,7 +150,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 9,
         category: 'plant',
         name: 'Пальма в кадке',
-        inspectText: 'Стикер на горшке: «Не забудь поставить ЭМИ-метку командой пометить на (*)».',
+        inspectText: 'Акт электрика за кадкой: «Дворовая камера и электрозамок ворот выезда сидят на одном силовом щитке в хоздворе».',
       },
       {
         id: 'l1-crate-mil',
@@ -138,7 +158,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 5,
         category: 'crate',
         name: 'Армейский ящик (укрытие)',
-        inspectText: 'За ящиком C(14,5) работает команда «укрыться» — камера тебя не заметит.',
+        inspectText: 'Тяжёлый стальной ящик в центре двора — за ним можно переждать сканирование прожектора.',
       },
       {
         id: 'l1-crate-wood',
@@ -146,7 +166,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 1,
         category: 'crate',
         name: 'Деревянный ящик',
-        inspectText: 'Накладная хоздвора: ЭМИ-реле (*) установлено в точке (15,3).',
+        inspectText: 'Накладная электрика: «Щиток питания ворот и камеры смонтирован на северной линии хоздвора».',
       },
     ],
     scene: {
@@ -234,13 +254,22 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
       sockets: ['tcp   LISTEN 127.0.0.1:4801   0.0.0.0:*   gate-lockd'],
       honeypotPaths: ['/etc/shadow'],
       requiredFlags: ['DOOR_UNLOCKED'],
+      motd: '[КПП-01 // ПОСТ ОХРАНЫ]\nЗадача: найти актуальный PIN-код в скрытой конфигурации и открыть внутренний шлюз (unlock <PIN>).',
       vfsRoot: dir('', [
         dir('home', [
           dir('agent', [
-            file('readme.txt', 'Точка КПП-01 «Красного Синдиката». Смену сдавать дежурному по посту.'),
+            file(
+              'readme.txt',
+              'Точка КПП-01 «Красного Синдиката».\nУправление шлюзом: unlock <PIN> (диагностика постов: gatectl status).\nАктуальная конфигурация перенесена в скрытый файл.'
+            ),
+            file(
+              '.gate.conf.bak',
+              'GATE_ID=kpp-01\nSTATUS=REVOKED\nUNLOCK_PIN=1040\n# Устаревший архивный код прошлой смены',
+              { mode: 0o644 }
+            ),
             file(
               '.gate.conf',
-              'GATE_ID=kpp-01\nUNLOCK_PIN=4821\n| Подсказка: введи команду unlock 4821',
+              'GATE_ID=kpp-01\nSTATUS=ACTIVE\nUNLOCK_PIN=4821',
               { mode: 0o640 }
             ),
           ]),
@@ -258,14 +287,55 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
               effects: [{ type: 'UNLOCK_DOOR', doorId: 'door-kpp' }],
             };
           }
+          if (pin === '1040') {
+            return {
+              output: '[GATE-LOCKD]: Код 1040 отозван (STATUS=REVOKED)! Найди активный конфиг.',
+              exitCode: 1,
+              noiseDelta: 1,
+            };
+          }
           return {
-            output: `[GATE-LOCKD]: ОШИБКА! Неверный PIN «${pin}». Проверьте скрытые файлы (ls -la).`,
+            output: `[GATE-LOCKD]: ОШИБКА! Неверный PIN «${pin}». Проверь скрытые файлы в домашнем каталоге.`,
             exitCode: 1,
             noiseDelta: 1,
           };
         },
+        gatectl: (args, ctx) => {
+          if (args[0] === 'status') {
+            const st = ctx.getWorldStatus?.();
+            const door = st?.doors.find((d) => d.id === 'door-kpp');
+            const cam = st?.cameras.find((c) => c.id === 'cam-kpp');
+            return {
+              output: [
+                '[GATECTL // КПП-01]',
+                `  Шлюз door-kpp: ${door?.open ? 'ОТКРЫТ' : 'ЗАБЛОКИРОВАН (требуется unlock <PIN>)'}`,
+                `  Камера cam-kpp: ${cam?.enabled ? 'ONLINE (питание от щитка хоздвора)' : 'OFFLINE'}`,
+              ].join('\n'),
+              exitCode: 0,
+            };
+          }
+          if (args[0] === 'unlock' && args[1]) {
+            if (args[1] === '4821') {
+              return {
+                output: '[GATE-LOCKD]: Код 4821 принят! Электродверь D(11,3) разблокирована.',
+                exitCode: 0,
+                setFlags: ['DOOR_UNLOCKED'],
+                effects: [{ type: 'UNLOCK_DOOR', doorId: 'door-kpp' }],
+              };
+            }
+            return {
+              output: `[GATE-LOCKD]: ОШИБКА! Неверный PIN «${args[1]}».`,
+              exitCode: 1,
+              noiseDelta: 1,
+            };
+          }
+          return {
+            output: 'Использование: gatectl status | unlock <PIN>',
+            exitCode: 0,
+          };
+        },
       },
-      hints: ['Используй «ls -la», чтобы увидеть скрытый файл .gate.conf, затем «cat .gate.conf» и «unlock 4821».'],
+      hints: ['Используй «ls -la», открой актуальный .gate.conf (не .bak) и введи «unlock 4821».'],
     },
   },
   {
@@ -279,9 +349,36 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
     tpr: 0.66,
     briefingTime: '01:02',
     missionSummary:
-      'Доберись до стойки (T), отключи камеру и лазер L1 в Linux, поставь метку (*) и эвакуируйся через лаз в заборе (E). Ищи зацепки в предметах [?].',
+      'Забери бейдж смены [?] у ресепшена, взломай стойку (T), заглуши ретранслятор (*) и выйди через служебный лифт (E).',
     briefingText:
-      'Снова Старший. После шума на КПП чужие врубили пеленгатор эфира — не части с короткими вызовами, укладывай действия в ёмкие рапорты (лимит: 6). Их фасадная точка — бизнес-центр «Неон-Плаза». В мраморном холле «Красный Синдикат» поставил вращающуюся камеру (K), лазерный барьер (===) и часового в маске Крысы (P). Проберись к стойке (T), вытащи токен из истории команд Linux-ПК, отключи защиту и пометь реле (*) (либо выбей восточный шлюз D2), затем уходи через лаз в заборе (E). При тревоге к фасаду подлетит машина бригады синдиката.',
+      'Снова Старший. После потери связи с КПП «Красный Синдикат» включил пеленгатор эфира — не части с короткими вызовами, укладывай действия в ёмкие рапорты (лимит: 6). Их фасадный штаб — бизнес-центр «Неон-Плаза». В мраморном холле дежурит часовой в маске Крысы, вращается камера и горит лазерный барьер. Сначала проверь урну у ресепшена [?] — там бейдж и график смены — затем взломай стойку (T), вытащи токен и отключи охрану, заглуши ЭМИ-жучком ретранслятор (*) в зале ожидания и уходи через служебный лифт (E).',
+    briefingAdaptive: {
+      afterGhost:
+        'Снова Старший. На КПП ты сработал чисто как призрак, но обрыв связи со щитком всё равно насторожил «Красный Синдикат» — они включили пеленгатор эфира (лимит рапортов: 6). Впереди их фасадный штаб, бизнес-центр «Неон-Плаза». Забери бейдж смены из урны у ресепшена [?], взломай стойку (T), заглуши ретранслятор (*) в зале ожидания и спускайся в служебный лифт (E).',
+      afterAlert:
+        'Снова Старший. После шума на КПП «Красный Синдикат» поднял тревогу по сектору и врубил пеленгатор эфира — укладывайся в лимит из 6 рапортов! В бизнес-центре «Неон-Плаза» охрана уже начеку. Сначала забери бейдж смены из урны у ресепшена [?], затем взломай стойку (T), заглуши ретранслятор (*) в зале и прорывайся к служебному лифту (E).',
+    },
+    debriefings: {
+      GHOST:
+        'Старший: Сработано ювелирно. Пеленгатор не засёк эфир, лифт ушёл вниз бесшумно. Из терминала ресепшена мы вытащили адрес конторы аналитики в третьем крыле — там их мозговой центр.',
+      ESCAPE:
+        'Старший: Двери лифта захлопнулись за секунду до штурма! Токен «Неон-Плазы» открыл нам доступ в закрытое крыло аналитики.',
+      COMBAT:
+        'Старший: Охрана холла выведена из строя, но в «Неон-Плазе» теперь точно знают о госте. Двигаем дальше в третье крыло — к офису аналитики.',
+    },
+    relayLabel: 'Ретранслятор связи (*)',
+    relayPurpose: 'Глушит рацию часового и снимает блокировку служебного лифта',
+    relayEffects: [
+      {
+        x: 11,
+        y: 8,
+        distractPatrolId: 'guard-hall',
+        reduceNoise: 1,
+        message: 'Радиожучок на ретрансляторе (*) активен — рация часового заглушена, служебный лифт (E) открыт!',
+      },
+    ],
+    exitLabel: 'Служебный лифт (E)',
+    terminalTaskLabel: 'Взломать стойку (T): вытащить токен и отключить камеру и лазер',
     asciiMap: [
       '######################',
       '#...#WW#WWWWW#WW#WW#.#',
@@ -358,8 +455,9 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         x: 7,
         y: 2,
         category: 'urn',
-        name: 'Урна у ресепшена',
-        inspectText: 'Чек админа: конфигурация охраны лежит в каталоге /srv/desk/.env.',
+        name: 'Урна у ресепшена (бейдж смены)',
+        inspectText: 'Бейдж смены с приколотым чек-листом: «Ключи стойки перенесены в /srv/desk, служебные логи — в журнале команд».',
+        required: true,
         drawIcon: 'urn',
       },
       {
@@ -368,7 +466,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 2,
         category: 'plant',
         name: 'Декоративная пальма',
-        inspectText: 'Бирка обслуживания: камера cam-01 вращается каждые 2 такта.',
+        inspectText: 'Бирка техобслуживания: «Северная камера делает полный разворот каждые два такта — под неё легко подгадать шаг».',
       },
       {
         id: 'l2-sofa',
@@ -376,7 +474,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 9,
         category: 'furniture',
         name: 'Малиновый диван',
-        inspectText: 'Забытая визитка: проверь историю команд терминала — cat ~/.bash_history.',
+        inspectText: 'Служебная записка под подушкой: «Новый ретранслятор в центре зала блокирует служебный лифт, пока активна связь охраны».',
       },
       {
         id: 'l2-armchair',
@@ -384,7 +482,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 9,
         category: 'furniture',
         name: 'Кресло ожидания',
-        inspectText: 'Записка часового: южную дверь D2(16,6) можно выбить, но на шум сразу прилетит бригада синдиката.',
+        inspectText: 'Записка охранника: «Южный шлюз холла срабатывает на взлом замка — при силовом проломе сразу уходит вызов бригаде».',
       },
       {
         id: 'l2-vending',
@@ -392,7 +490,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 7,
         category: 'item',
         name: 'Торговый автомат',
-        inspectText: 'Сервисный стикер: идентификатор лазерного барьера — L1.',
+        inspectText: 'Сервисная наклейка механика: «Силовой контур лазера — L1; при нехватке прав его можно узнать через статус на пульте».',
       },
       {
         id: 'l2-sofa-east',
@@ -400,7 +498,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 10,
         category: 'furniture',
         name: 'Кожаный диван у выхода',
-        inspectText: 'Отметка на схеме эвакуации: лаз в заборе находится за восточной дверью на (20,4).',
+        inspectText: 'План эвакуации «Неон-Плазы»: «Служебный лифт на подземный паркинг находится в восточном крыле за шлюзом».',
       },
     ],
     scene: {
@@ -481,26 +579,38 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
       sockets: ['tcp   LISTEN 127.0.0.1:7100   0.0.0.0:*   camctl-daemon'],
       honeypotPaths: ['/etc/shadow'],
       requiredFlags: ['CAM_OFF', 'LASER_OFF'],
+      motd: '[НЕОН-ПЛАЗА // СТОЙКА ОХРАНЫ]\nЗадача: найти токен дежурного (история команд и /srv/desk/.env), узнать ID устройств (camctl status / laserctl status) и отключить защиту.',
       vfsRoot: dir('', [
         dir('home', [
           dir('guard', [
-            file('notes.txt', 'Смена 23:00 — проверить консоль в /srv/desk'),
+            file('notes.txt', 'Смена 23:00 — конфигурация стойки лежит в /srv/desk'),
             file(
               '.bash_history',
-              'cd /srv/desk\nls -la\ncat .env\ncamctl off cam-01 <TOKEN>\nlaserctl off L1 <TOKEN>',
+              'cd /srv/desk\nls -la\ncat .env\ncamctl status\nlaserctl status\ncamctl off <CAM_ID> <TOKEN>\nlaserctl off <LASER_ID> <TOKEN>',
               { mode: 0o600, owner: 'guard' }
             ),
           ]),
         ]),
         dir('srv', [
           dir('desk', [
-            file('.env', 'NODE_ENV=production\nDESK_TOKEN=NEON-774\nHALL_CAM=cam-01\nHALL_LASER=L1', { mode: 0o644 }),
+            file(
+              '.env',
+              'NODE_ENV=production\nDESK_TOKEN=NEON-774\n# Активные контуры смотри через camctl status и laserctl status',
+              { mode: 0o644 }
+            ),
           ]),
         ]),
         dir('etc', [file('shadow', 'root:*:19800:0:99999:7:::', { mode: 0o000, owner: 'root' })]),
       ]),
       customCommands: {
-        camctl: (args) => {
+        camctl: (args, ctx) => {
+          if (args[0] === 'status') {
+            const cams = ctx.getWorldStatus?.().cameras || [{ id: 'cam-01', enabled: true }];
+            return {
+              output: ['[CAMCTL STATUS]', ...cams.map((c) => `  ${c.id}: ${c.enabled ? 'ONLINE' : 'OFFLINE'}`)].join('\n'),
+              exitCode: 0,
+            };
+          }
           if (args[0] === 'off' && args[1] === 'cam-01' && args[2] === 'NEON-774') {
             return {
               output: '[CAMCTL]: Камера cam-01 переведена в режим OFFLINE. Дверь D(9,3) открыта.',
@@ -513,12 +623,19 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
             };
           }
           return {
-            output: 'Использование: camctl off cam-01 <DESK_TOKEN>',
+            output: 'Использование: camctl status | camctl off <CAM_ID> <DESK_TOKEN>',
             exitCode: 1,
-            noiseDelta: 1,
+            noiseDelta: args[0] === 'off' ? 1 : 0,
           };
         },
-        laserctl: (args) => {
+        laserctl: (args, ctx) => {
+          if (args[0] === 'status') {
+            const lasers = ctx.getWorldStatus?.().lasers || [{ id: 'L1', enabled: true }];
+            return {
+              output: ['[LASERCTL STATUS]', ...lasers.map((l) => `  ${l.id}: ${l.enabled ? 'ACTIVE' : 'OFFLINE'}`)].join('\n'),
+              exitCode: 0,
+            };
+          }
           if (args[0] === 'off' && args[1] === 'L1' && args[2] === 'NEON-774') {
             return {
               output: '[LASERCTL]: Лазерный барьер L1 отключён.',
@@ -528,13 +645,13 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
             };
           }
           return {
-            output: 'Использование: laserctl off L1 <DESK_TOKEN>',
+            output: 'Использование: laserctl status | laserctl off <LASER_ID> <DESK_TOKEN>',
             exitCode: 1,
-            noiseDelta: 1,
+            noiseDelta: args[0] === 'off' ? 1 : 0,
           };
         },
       },
-      hints: ['Посмотри ~/.bash_history, затем в /srv/desk найди DESK_TOKEN=NEON-774 и отключи cam-01 и L1.'],
+      hints: ['Посмотри ~/.bash_history, найди DESK_TOKEN в /srv/desk/.env, проверь ID через camctl status и laserctl status.'],
     },
   },
   {
@@ -548,9 +665,37 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
     tpr: 0.73,
     briefingTime: '02:18',
     missionSummary:
-      'Укройся у перегородки (C), отвлеки Ворона командой «бросить», взломай ПК (T), пометь (*) и уйди через лаз в заборе (E).',
+      'Обойди зоркого Ворона, взломай ПК (T) по данным из coords.txt и дампа памяти, зашунтируй все 3 секции шины (*) и уйди через пожарный люк (E).',
     briefingText:
-      'Старший на проводе. Через «Неон-Плазу» мы вышли на закрытую контору аналитики в третьем крыле — тут «Красный Синдикат» сводит карты районов и графики своих точек. Внутри вращающиеся камеры, перегородки (C) и зоркий боец Ворон (обзор 3 клетки!). Их технарь оставил в кеше дамп памяти core.dmp, а файл координат в /opt/vault заперт правами 000. Укройся за перегородкой (C), отвлеки Ворона ЭМИ-маячком «бросить», взломай ПК (T), пометь (*) и уходи через лаз в заборе (E) — тихо через D1 или штурмом через D2, пока не подкатила их бригада.',
+      'Старший на проводе. Через «Неон-Плазу» мы вышли на закрытую контору аналитики в третьем крыле — тут «Красный Синдикат» сводит карты районов и маршруты своей сети. Главную комнату держит Ворон с острым зрением на 3 клетки, а южную линию страхует 3-секционная кабельная шина тревоги (*). Прокрадись мимо Ворона за перегородками (C) к ПК (T): достань ID сектора из закрытого файла в /opt/vault и расшифруй ключ сессии из дампа памяти аналитика. Затем проложи ЭМИ-шунт по всем 3 секциям шины (*) — это погасит южную камеру и разблокирует пожарный люк (E).',
+    briefingAdaptive: {
+      afterGhost:
+        'Старший на проводе. В «Неон-Плазе» ты прошёл тенью — сирены молчат, у нас есть фора. Впереди их аналитический отдел: тут сидит зоркий Ворон и лежит кабельная шина на 3 секции (*). Взломай ПК (T), сопоставив закрытый файл в /opt/vault и дамп памяти, зашунтируй всю шину (*) и уходи через пожарный люк (E).',
+      afterAlert:
+        'Старший на проводе. В «Неон-Плазе» поднялся шум, поэтому в отделе аналитики усилили наблюдение: Ворон держит главный коридор, а на юге тянется 3-секционная шина тревоги (*). Взломай ПК (T), зашунтируй всю кабельную шину (*) и прорывайся к пожарному люку (E).',
+    },
+    debriefings: {
+      GHOST:
+        'Старший: Шина заглушена, координаты подземного ЦОД «Холодный зал» уже у меня на экране. Ни одна тревожная кнопка не сработала.',
+      ESCAPE:
+        'Старший: Сработал пожарный люк — и ты успел уйти до захвата крыла! У нас на руках точный маршрут к их подземному ЦОД «Холодный зал».',
+      COMBAT:
+        'Старший: Бойцы в офисе аналитики выбиты из игры. Дамп координат у нас — следующая остановка, подземный ЦОД «Холодный зал».',
+    },
+    relayLabel: 'Кабельная шина тревоги (*)',
+    relayPurpose: 'Шунтирование всех 3 секций гасит южную камеру и снимает магнитный замок люка',
+    relayEffects: [
+      {
+        message: 'Секция кабельной шины зашунтирована — продолжай вдоль трассы (*).',
+      },
+    ],
+    allRelaysEffect: {
+      disableCameraId: 'cam-office-1',
+      reduceNoise: 1,
+      message: 'Вся кабельная шина (3/3) заглушена — южная камера погасла, магнитный замок пожарного люка (E) снят!',
+    },
+    exitLabel: 'Пожарный люк (E)',
+    terminalTaskLabel: 'Взломать ПК аналитика (T): прочитать coords.txt, извлечь ключ из дампа и открыть хранилище',
     asciiMap: [
       '########################',
       '#...#WW#WWWW#WWWWW#WW#.#',
@@ -560,7 +705,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
       '#...W..K~.#.T.#......E.#',
       '#...#...~.#===##D#.#.#.#',
       '#...#..C..#...#..#.#.#.#',
-      '#...W.............*....#',
+      '#...W...........***....#',
       '#...#.............#....#',
       '#...#.#..#....#...#....#',
       '#...#.#..#....#...#....#',
@@ -585,8 +730,8 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
     ].join('\n'),
     hints: [
       'От (S) поднимись наверх в коридор к укрытию C(10,3), затем «укрыться» и «бросить вправо» перед заходом в кабинет (T).',
-      'В Linux: find /home -name "*.dmp" → strings ... | grep PASS → echo ... | base64 -d → chmod +r /opt/vault/coords.txt && cat /opt/vault/coords.txt.',
-      'После vault_unlock отметь *(18,8) и уходи на север через D1(18,3) или выбей южную дверь D2(16,6).',
+      'В Linux: chmod +r /opt/vault/coords.txt && cat /opt/vault/coords.txt → find /home -name "*.dmp" → strings ... | grep PASS → echo ... | base64 -d → vault_unlock A03 MEOA-902.',
+      'После взлома зашунтируй все 3 секции шины (*) циклом (16..18,8) и уходи через северный шлюз D1(18,3) или южный шлюз D2(16,6).',
     ],
     snippetPreset: [
       'нц пока справа свободно и не впереди опасно ... кц',
@@ -640,7 +785,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 2,
         category: 'plant',
         name: 'Офисная пальма',
-        inspectText: 'Под листьями спрятан черновик: Ворон видит на 3 клетки вперёд, отвлекай его командой «бросить».',
+        inspectText: 'Памятка смены: «Ворон видит через весь коридор на три клетки — его внимание сбивает только звонкий шумовой разряд в стороне».',
       },
       {
         id: 'l3-urn',
@@ -648,7 +793,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 5,
         category: 'urn',
         name: 'Урна у рабочего места',
-        inspectText: 'Обрывок распечатки: права 000 на /opt/vault/coords.txt снимаются через chmod +r.',
+        inspectText: 'Обрывок распечатки: «Для защиты схемы сектора в /opt/vault с файла coords.txt сняты права на чтение даже у владельца».',
         drawIcon: 'urn',
       },
       {
@@ -657,7 +802,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 5,
         category: 'crate',
         name: 'Металлическая картотека',
-        inspectText: 'На папке пометка: дамп памяти аналитика лежит в /home/analyst/.cache/core.dmp.',
+        inspectText: 'Папка аварийного отчёта: «При сбое клиента аналитика в его домашнем кэше остался бинарный дамп памяти с временным токеном».',
       },
       {
         id: 'l3-sofa',
@@ -665,7 +810,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 7,
         category: 'furniture',
         name: 'Кожаный диван',
-        inspectText: 'Забытый блокнот: пароль из дампа закодирован в Base64 (base64 -d).',
+        inspectText: 'Забытый блокнот разработчика: «Все временные пароли в отладочных дампах мы заворачиваем в Base64».',
       },
       {
         id: 'l3-archive-box',
@@ -673,7 +818,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 11,
         category: 'crate',
         name: 'Архивный короб',
-        inspectText: 'Опись архива: северный шлюз D1(18,3) открывается командой vault_unlock.',
+        inspectText: 'Схема сигнализации крыла: «Магнитный замок пожарного люка держит трёхсекционная кабельная шина в южном пролёте — глушить нужно каждую секцию».',
       },
       {
         id: 'l3-printer',
@@ -681,7 +826,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 11,
         category: 'item',
         name: 'Сетевой МФУ в архиве',
-        inspectText: 'На лотке стикер: пролом во внешнем заборе (E) расположен на восточном выходе (21,5).',
+        inspectText: 'Стикер на лотке: «Пожарный люк расположен на восточном выходе третьего крыла».',
       },
     ],
     scene: {
@@ -761,6 +906,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
       sockets: ['tcp   LISTEN 127.0.0.1:8085   0.0.0.0:*   vault-daemon'],
       honeypotPaths: ['/etc/shadow'],
       requiredFlags: ['VAULT_OPEN'],
+      motd: '[АНАЛИТИКА-03 // РАБОЧАЯ СТАНЦИЯ]\nЗадача: открыть доступ к /opt/vault/coords.txt (узнать VAULT_ID), извлечь и декодировать ключ сессии из дампа памяти (.dmp) в /home и выполнить vault_unlock.',
       vfsRoot: dir('', [
         dir('home', [
           dir('analyst', [
@@ -776,14 +922,14 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
                 ],
               }),
             ]),
-            file('todo.md', 'Не забыть заблокировать /opt/vault/coords.txt перед уходом.'),
+            file('todo.md', 'Не забыть закрыть права на /opt/vault/coords.txt перед уходом.'),
           ]),
         ]),
         dir('opt', [
           dir('vault', [
             file(
               'coords.txt',
-              'SECTOR=ANALYTICS-SOUTH\nVAULT_KEY=MEOA-902\nКоманда отключения: vault_unlock MEOA-902',
+              'SECTOR=ANALYTICS-SOUTH\nVAULT_ID=A03\n# Ключ сессии не хранится здесь — ищи в бинарном дампе (.dmp)\n# Сброс замка: vault_unlock <VAULT_ID> <КЛЮЧ>',
               { mode: 0o000, owner: 'analyst' }
             ),
           ]),
@@ -792,9 +938,16 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
       ]),
       customCommands: {
         vault_unlock: (args) => {
-          if (args[0] === 'MEOA-902') {
+          if (args.length < 2) {
             return {
-              output: '[VAULT]: Ключ MEOA-902 подтверждён! Лазеры (11..13,6), камера cam-office-2 и шлюз D(18,3) отключены.',
+              output: 'Использование: vault_unlock <VAULT_ID из /opt/vault/coords.txt> <КЛЮЧ из дампа памяти>',
+              exitCode: 1,
+              noiseDelta: 0,
+            };
+          }
+          if (args[0] === 'A03' && args[1] === 'MEOA-902') {
+            return {
+              output: '[VAULT]: Сектор A03 и ключ MEOA-902 подтверждены! Лазеры (11..13,6), камера cam-office-2 и шлюз D(18,3) отключены.',
               exitCode: 0,
               setFlags: ['VAULT_OPEN'],
               effects: [
@@ -805,14 +958,14 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
             };
           }
           return {
-            output: 'Использование: vault_unlock <КЛЮЧ_ИЗ_COORDS>',
+            output: `[VAULT]: Ошибка авторизации (ID=${args[0]}). Проверь VAULT_ID в coords.txt и декодированный ключ из .dmp.`,
             exitCode: 1,
             noiseDelta: 1,
           };
         },
       },
       hints: [
-        'find /home -name "*.dmp" → strings /home/analyst/.cache/core.dmp | grep PASS → echo TUVPQS05MDI= | base64 -d → chmod +r /opt/vault/coords.txt && cat /opt/vault/coords.txt → vault_unlock MEOA-902',
+        'chmod +r /opt/vault/coords.txt && cat /opt/vault/coords.txt → find /home -name "*.dmp" → strings ... | grep PASS → echo ... | base64 -d → vault_unlock A03 MEOA-902',
       ],
     },
   },
@@ -827,9 +980,45 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
     tpr: 0.79,
     briefingTime: '03:05',
     missionSummary:
-      'Взломай пульт ЦОД (T), сбрось сетку и сохрани /srv/secret на /mnt/usb, активируй ОБА реле (*) и уйди в лаз в заборе (E).',
+      'Взломай пульт ЦОД (T), сбрось сетку на порту демона и выгрузи /srv/secret через root-cron (777), перегрузи оба чиллера (*) и выйди через вентшлюз (E).',
     briefingText:
-      'Старший на связи, дело идёт к развязке. Координаты из конторы вывели прямо на «Холодный зал» — подземный серверный ЦОД «Красного Синдиката», где крутится их теневая касса. На точке ДВА ЭМИ-реле (*). Спустись через нижнюю галерею к пульту (T) или отключи западный лазер командой «отключить». Проверь процессы, порты и cron — их стажёр оставил дырявый скрипт 777. Скинь секретный каталог /srv/secret на /mnt/usb, отметь оба реле (*) и уходи через лаз в заборе (E), пока бригада синдиката прорывается через главный вход.',
+      'Старший на связи, до рассвета меньше двух часов. Координаты из офиса аналитики вывели прямо на «Холодный зал» — подземный ЦОД «Красного Синдиката», где крутится их теневая касса. На объекте два контура охлаждения (*): их перегрузка гасит западный лазер и северную камеру, снимая замок с вентшлюза. Доберись до пульта ЦОД (T), выясни порт охранного демона (ss/ps) и сбрось сетку, а закрытый от тебя каталог /srv/secret выгрузи на флешку /mnt/usb через забытый root-скрипт в cron с правами 777. Затем перегрузи оба чиллера (*) и уходи через вентшлюз (E).',
+    briefingAdaptive: {
+      afterGhost:
+        'Старший на связи, дело идёт к развязке. В аналитике сработано чисто — подземный ЦОД «Холодный зал» ещё спит в штатном режиме. Пройди к пульту (T), узнай порт демона охраны для сброса сетки, эксплуатируй дырявый root-скрипт в cron (права 777) для выгрузки /srv/secret на /mnt/usb, перегрузи оба чиллера (*) и уходи через вентшлюз (E).',
+      afterAlert:
+        'Старший на связи. Тревога из аналитики докатилась и до подземного ЦОД «Холодный зал» — тяжёлая бригада с «Медведем» уже прогревает моторы. Быстро доберись до пульта (T), сбрось сетку на нужном порту, выгрузи /srv/secret через root-скрипт 777, перегрузи оба чиллера (*) и прорывайся в вентшлюз (E).',
+    },
+    debriefings: {
+      GHOST:
+        'Старший: Теневая касса «Красного Синдиката» у нас на флешке, оба чиллера в аварийном отрубе, а вентшлюз закрылся за твоей спиной. Остался последний рубеж — центральное ядро «Красная линия».',
+      ESCAPE:
+        'Старший: Слинял по вентиляции с полным дампом их кассы за секунду до штурма! Выдвигаемся на финальную точку — центральное ядро «Красная линия».',
+      COMBAT:
+        'Старший: Ты проломил даже щитового «Медведя»! Реестр кассы ЦОД у нас — впереди последний рывок до рассвета, сервер «Красная линия».',
+    },
+    relayLabel: 'Контуры охлаждения ЦОД (*)',
+    relayPurpose: 'Перегрузка двух чиллеров гасит западный лазер, северную камеру и открывает вентшлюз',
+    relayEffects: [
+      {
+        x: 21,
+        y: 7,
+        disableLaserId: 'L4-west',
+        message: 'Южный чиллер (*) перегружен — западный лазер L4-west обесточен!',
+      },
+      {
+        x: 16,
+        y: 2,
+        disableCameraId: 'cam-srv-1',
+        reduceNoise: 1,
+        message: 'Северный чиллер (*) перегружен — северная камера cam-srv-1 погасла!',
+      },
+    ],
+    allRelaysEffect: {
+      message: 'Оба контура охлаждения (*) перегружены — электрозамок вентшлюза ЦОД (E) снят!',
+    },
+    exitLabel: 'Вентшлюз ЦОД (E)',
+    terminalTaskLabel: 'Взломать пульт ЦОД (T): сбросить сетку на порту демона и выгрузить /srv/secret через cron (777)',
     asciiMap: [
       '##########################',
       '#...#WW#WWWWW#WWWWW#WWW#.#',
@@ -869,9 +1058,9 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
       'кон',
     ].join('\n'),
     hints: [
-      'Оба реле (*) находятся на (21,7) и (16,2). Западный лазер ===(8..9,4) отключается командой «отключить».',
-      'В Linux: ps aux → ss -tulpn → sudo -l → cat /etc/crontab → cat /opt/scripts/backup.sh → gridctl reset --no-alarm → tar -czf /mnt/usb/audit.tar.gz /srv/secret.',
-      'Против щита «Медведя» сначала используй «бросить», потом «оглушить»! Южная дверь D2(22,6) ведёт прямо к выходу E(22,5).',
+      'Оба чиллера (*) находятся на (21,7) и (16,2). Западный лазер ===(8..9,4) можно временно погасить командой «отключить».',
+      'В Linux: ss -tulpn (порт 9090) → sudo -l → sudo gridctl reset --port 9090 --no-alarm → cat /etc/crontab → cat /opt/scripts/backup.sh → echo "tar -czf /mnt/usb/audit.tar.gz /srv/secret" >> /opt/scripts/backup.sh.',
+      'Против щита «Медведя» сначала используй «бросить», потом «оглушить»! Южная дверь D2(22,6) ведёт прямо к вентшлюзу E(22,5).',
     ],
     snippetPreset: [
       'нц пока снизу свободно ... кц',
@@ -926,7 +1115,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 7,
         category: 'urn',
         name: 'Урна в пультовой',
-        inspectText: 'Черновик стажёра: проверь /etc/crontab и /opt/scripts/backup.sh (права 777).',
+        inspectText: 'Черновик стажёра: «Настроил минутный планировщик cron на резервный скрипт в /opt/scripts — вроде бы выставил ему полные права, чтобы не падал».',
         drawIcon: 'urn',
       },
       {
@@ -935,7 +1124,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 5,
         category: 'crate',
         name: 'Аппаратный ящик ЦОД',
-        inspectText: 'Инструкция инженера: западный лазер (8..9,4) отключается прямо из КуМир командой «отключить».',
+        inspectText: 'Инструкция инженера: «Силовой блок западного лазерного барьера выведен прямо на корпус в коридоре — можно обесточить вручную с ближней дистанции».',
       },
       {
         id: 'l4-fuse',
@@ -943,7 +1132,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 11,
         category: 'item',
         name: 'Электрощиток ЦОД',
-        inspectText: 'Схема питания: на объекте два ЭМИ-реле — в (21,7) и (16,2). Оба нужно пометить.',
+        inspectText: 'Схема питания зала: «Два контура охлаждения запитаны от южного и северного чиллеров; перегрузка обоих обесточивает вентшлюз».',
       },
       {
         id: 'l4-rack',
@@ -951,7 +1140,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 10,
         category: 'crate',
         name: 'Серверная стойка 42U',
-        inspectText: 'Бирка на стойке: резервная копия аудита собирается в /mnt/usb командой tar -czf.',
+        inspectText: 'Бирка на стойке: «Каталог теневого аудита /srv/secret закрыт правами администратора — обычный оператор не сможет его прочитать».',
       },
       {
         id: 'l4-chiller',
@@ -959,7 +1148,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 2,
         category: 'item',
         name: 'Чиллер охлаждения',
-        inspectText: 'Сервисный лист: южная дверь D2(22,6) открывается рывком и ведёт прямо к выходу E(22,5).',
+        inspectText: 'Сервисный лист: «Аварийная переборка в восточном крыле ведёт прямиком к вентиляционной шахте эвакуации».',
       },
       {
         id: 'l4-ac',
@@ -967,7 +1156,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 8,
         category: 'item',
         name: 'Внешний блок кондиционера',
-        inspectText: 'Следы на гравии: лаз во внешнем заборе ведёт из камеры (22,5) в восточный переулок.',
+        inspectText: 'Схема вентиляции: «Наружный вентшлюз машзала выходит в восточный технический проезд».',
       },
     ],
     scene: {
@@ -1038,7 +1227,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
       homeDir: '/home/ops',
       idInfo: 'uid=1001(ops) gid=1001(ops) groups=1001(ops),108(audit)',
       sudoListOutput: 'Пользователь ops может выполнять без пароля:\n    (ALL) NOPASSWD: /usr/local/bin/gridctl\nПроверьте расписание /etc/crontab.',
-      crontabContent: '# /etc/crontab\n*/5 * * * * root /opt/scripts/backup.sh',
+      crontabContent: '# /etc/crontab\n*/1 * * * * root /opt/scripts/backup.sh',
       processes: [
         'root       101  0.1  0.3 /usr/local/bin/guard-grid --port 9090',
         'ops        245  0.0  0.1 /bin/bash',
@@ -1046,29 +1235,61 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
       sockets: ['tcp   LISTEN 127.0.0.1:9090   0.0.0.0:*   guard-grid'],
       honeypotPaths: ['/etc/shadow'],
       requiredFlags: ['GRID_RESET', 'EXFILTRATED_USB'],
+      motd: '[ЦОД // ХОЛОДНЫЙ ЗАЛ]\nЗадача:\n1) Выяснить порт демона guard-grid (ss / ps) и сбросить сетку без тревоги через gridctl (см. sudo -l).\n2) /srv/secret принадлежит root — используй root-скрипт с правами 777 из /etc/crontab, чтобы выгрузить архив на /mnt/usb.',
+      allowedSudoCommands: ['gridctl', '/usr/local/bin/gridctl'],
+      cronHook: {
+        scriptPath: '/opt/scripts/backup.sh',
+        onWrite: (content, ctx) => {
+          if (/(tar|cp)\b/.test(content) && content.includes('/srv/secret') && content.includes('/mnt/usb')) {
+            const mnt = ctx.vfsRoot.children.mnt;
+            const usb = mnt && mnt.kind === 'dir' ? mnt.children.usb : null;
+            if (usb && usb.kind === 'dir') {
+              usb.children['audit.tar.gz'] = file(
+                'audit.tar.gz',
+                '[ROOT TAR.GZ ARCHIVE OF /srv/secret/ledger.db]',
+                { mode: 0o644, owner: 'root' }
+              );
+            }
+            return {
+              output: '[CRON root]: Запущен /opt/scripts/backup.sh -> архив /mnt/usb/audit.tar.gz успешно создан от имени root!',
+              exitCode: 0,
+              setFlags: ['EXFILTRATED_USB'],
+              effects: [],
+            };
+          }
+          return {
+            output: '[CRON]: /opt/scripts/backup.sh обновлён, но задача архивации /srv/secret в /mnt/usb ещё не добавлена.',
+            exitCode: 0,
+          };
+        },
+      },
       vfsRoot: dir('', [
         dir('home', [dir('ops', [file('README', 'Флешка смонтирована в /mnt/usb')])]),
         dir('etc', [
-          file('crontab', '# /etc/crontab\n*/5 * * * * root /opt/scripts/backup.sh'),
+          file('crontab', '# /etc/crontab\n*/1 * * * * root /opt/scripts/backup.sh'),
           file('shadow', 'root:*:19800:0:99999:7:::', { mode: 0o000, owner: 'root' }),
         ]),
         dir('opt', [
           dir('scripts', [
             file(
               'backup.sh',
-              '#!/bin/bash\n# Аварийный сброс контура без тревоги:\ngridctl reset --no-alarm\n# Данные аудита находятся в /srv/secret',
+              '#!/bin/bash\n# Запускается от root каждую минуту по расписанию cron\n# Секретный реестр: /srv/secret (доступен только root)\n# Целевой носитель аудита: /mnt/usb',
               { mode: 0o777, owner: 'root' }
             ),
           ]),
         ]),
-        dir('srv', [dir('secret', [file('ledger.db', 'ENCRYPTED_SYNDICATE_LEDGER_9X')])]),
+        dir('srv', [dir('secret', [file('ledger.db', 'ENCRYPTED_SYNDICATE_LEDGER_9X', { mode: 0o600, owner: 'root' })])]),
         dir('mnt', [dir('usb', [])]),
       ]),
       customCommands: {
         gridctl: (args) => {
-          if (args.includes('reset') && args.includes('--no-alarm')) {
+          const hasReset = args.includes('reset');
+          const hasNoAlarm = args.includes('--no-alarm');
+          const portIdx = args.indexOf('--port');
+          const hasPort9090 = (portIdx >= 0 && args[portIdx + 1] === '9090') || args.includes('--port=9090');
+          if (hasReset && hasNoAlarm && hasPort9090) {
             return {
-              output: '[GUARD-GRID]: Сетка (11..13,6), камера cam-srv-1 и дверь D(19,3) сброшены без тревоги!',
+              output: '[GUARD-GRID :9090]: Сетка (11..13,6), камера cam-srv-1 и дверь D(19,3) сброшены без тревоги!',
               exitCode: 0,
               setFlags: ['GRID_RESET'],
               effects: [
@@ -1078,14 +1299,23 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
               ],
             };
           }
+          if (hasReset && hasNoAlarm && !hasPort9090) {
+            return {
+              output: '[GUARD-GRID]: Укажите порт активного демона (--port <PORT>). Проверьте сокеты (ss -tulpn).',
+              exitCode: 1,
+              noiseDelta: 0,
+            };
+          }
           return {
-            output: 'Использование: gridctl reset --no-alarm',
+            output: 'Использование: gridctl reset --port <PORT> --no-alarm',
             exitCode: 1,
             noiseDelta: 1,
           };
         },
       },
-      hints: ['Выполни «gridctl reset --no-alarm» и «tar -czf /mnt/usb/audit.tar.gz /srv/secret».'],
+      hints: [
+        'ss -tulpn → sudo gridctl reset --port 9090 --no-alarm → echo "tar -czf /mnt/usb/audit.tar.gz /srv/secret" >> /opt/scripts/backup.sh',
+      ],
     },
   },
   {
@@ -1099,9 +1329,41 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
     tpr: 0.84,
     briefingTime: '04:30',
     missionSummary:
-      'Пометь ОБА реле (*), скачай дамп на (T) через scp и чисто зачисти лог (truncate -s 0), затем уйди в лаз в заборе (E).',
+      'Заглуши обе силовые катушки ядра (*), скачай дамп на (T) через scp и зачисти access.log (без нарушения инода для стелса), затем выходи в гермошлюз крыши (E).',
     briefingText:
-      'Старший в последний раз за эту ночь: рассвет близко, закрываем вопрос по району. Перед тобой центральное ядро «Красного Синдиката» — «Красная линия». Активируй ОБА ЭМИ-реле (* на юге и * на востоке), доберись до главного терминала (T), найди ключ id_rsa, поправь права (chmod 600), скачай дамп базы через scp на /mnt/usb и чисто зачисти лог (truncate -s 0), чтобы не поднять шухер. Ворон и Крыса держат подходы к лазу (E), а по тревоге сюда ворвётся тяжёлая бригада с «Медведем». Используй укрытия (C), приманку «бросить» и уходи через D1(25,3) или штурмом через D2(23,2)!',
+      'Старший в последний раз за эту ночь: 04:30, до запуска блокировки района ровно полчаса. Перед тобой сердце сети «Красного Синдиката» — мастер-ядро «Красная линия». Заглуши обе силовые катушки (* на юге обесточивает лазер ядра, * на востоке открывает шлюз к крыше), доберись до главного терминала (T), найди резервный SSH-ключ, поправь права и выясни порт бэкап-сервера, выкачай мастер-дамп на /mnt/usb и зачисти за собой /var/log/access.log (обнули содержимое, не удаляя файл — на inode стоит аппаратный датчик). Встретишь «Медведя» со щитом — сначала сбивай щит ЭМИ-маячком.',
+    briefingAdaptive: {
+      afterGhost:
+        'Старший на линии — 04:30, выходим на финальный штурм. До этого момента ты прошёл ночь как тень, и в ядре «Красная линия» не ждут гостя. Заглуши обе силовые катушки (*), взломай терминал (T), выкачай мастер-дамп через SSH и обнули журнал доступа без удаления файла — тогда уйдём через гермошлюз крыши (E) к рассвету чистыми.',
+      afterAlert:
+        'Старший на линии — 04:30, до рассвета полчаса. В городе уже воют сирены, поэтому ядро «Красная линия» переведено в боевую готовность, а тяжёлая бригада с «Медведем» дежурит на подъезде. Заглуши обе силовые катушки (*), вытащи мастер-дамп с терминала (T), зачисти лог и прорывайся к гермошлюзу крыши (E)!',
+    },
+    debriefings: {
+      GHOST:
+        'Старший (05:00, рассвет): Сеть района возвращена под наш контроль, «Красная линия» погашена до запуска. Ни одного сработавшего датчика — о тебе в «Красном Синдикате» будут рассказывать шёпотом. Отличная ночь, боец.',
+      ESCAPE:
+        'Старший (05:00, рассвет): Гермошлюз крыши захлопнулся, когда внизу уже высаживалась тяжёлая группа, но дамп маршрутизации у нас — блокировка района сорвана! Уходим по трассе в рассвет.',
+      COMBAT:
+        'Старший (05:00, рассвет): Ты прошёл через элитную бригаду синдиката с «Медведем» во главе и погасил их мастер-ядро. Район свободен. Прыгай в купе — на сегодня смена окончена.',
+    },
+    relayLabel: 'Силовые катушки ядра (*)',
+    relayPurpose: 'Западная катушка гасит лазер ядра L5-core, восточная снимает замок гермошлюза',
+    relayEffects: [
+      {
+        x: 6,
+        y: 9,
+        disableLaserId: 'L5-core',
+        message: 'Западная катушка ядра (*) заглушена — лазерный барьер L5-core обесточен!',
+      },
+      {
+        x: 26,
+        y: 5,
+        unlockDoorId: 'door-core',
+        message: 'Восточная катушка ядра (*) заглушена — шлюз D1 и гермошлюз крыши (E) открыты!',
+      },
+    ],
+    exitLabel: 'Гермошлюз крыши (E)',
+    terminalTaskLabel: 'Взломать мастер-ядро (T): найти id_rsa, скачать dump.sql через scp и зачистить access.log',
     asciiMap: [
       '############################',
       '#...#WW#WWWWW#WWWWW#WWWW#WW#',
@@ -1206,7 +1468,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 6,
         category: 'urn',
         name: 'Урна у ядра',
-        inspectText: 'Распечатка правил: удаление access.log через rm поднимет тревогу, используй truncate -s 0.',
+        inspectText: 'Записка ИБ-отдела: «Удаление файла access.log меняет inode и мгновенно поднимает тревогу. Разрешено только тихое обнуление содержимого».',
         drawIcon: 'urn',
       },
       {
@@ -1215,7 +1477,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 13,
         category: 'furniture',
         name: 'Диван охраны',
-        inspectText: 'Памятка админа: резервный SSH-ключ id_rsa лежит в /home/root_backup/.ssh (нужен chmod 600).',
+        inspectText: 'Памятка админа: «Резервный SSH-ключ лежит в домашней папке /home/root_backup, но права там выставлены слишком свободно — SSH его отвергнет».',
       },
       {
         id: 'l5-console',
@@ -1223,7 +1485,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 5,
         category: 'item',
         name: 'Операторская консоль',
-        inspectText: 'План ядра: первое реле (*) в (6,9), второе в (26,5). Выход через лаз в заборе (26,2).',
+        inspectText: 'Схема ядра: «Южная силовая катушка питает лазерный щит ядра, а восточная удерживает магнитный замок гермошлюза на крышу».',
       },
       {
         id: 'l5-rack-west',
@@ -1231,7 +1493,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 10,
         category: 'crate',
         name: 'Красная стойка хранилища',
-        inspectText: 'Журнал SSH: порт сервиса резервного копирования — 2222 (master@127.0.0.1).',
+        inspectText: 'Журнал SSH: «Служба резервного копирования master@127.0.0.1 поднята на нестандартном локальном порту — проверяйте список сокетов».',
       },
       {
         id: 'l5-rack-east',
@@ -1239,7 +1501,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 10,
         category: 'crate',
         name: 'Восточная стойка шлюза',
-        inspectText: 'Памятка синдиката: против щита тяжёлого бойца бригады «Медведь» используй ЭМИ-маячок «бросить».',
+        inspectText: 'Инструкция бригады: «Против силового щита тяжёлого бойца “Медведь” контактный разряд бесполезен — щит срывается только брошенным ЭМИ-маячком».',
       },
       {
         id: 'l5-gen',
@@ -1247,7 +1509,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
         y: 12,
         category: 'item',
         name: 'Резервный генератор',
-        inspectText: 'Схема периметра: пролом в восточном заборе открывается сразу за точкой (26,2).',
+        inspectText: 'Схема периметра: «Аварийный гермошлюз крыши находится в северо-восточном отсеке над восточной катушкой».',
       },
     ],
     scene: {
@@ -1333,6 +1595,7 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
       sockets: ['tcp   LISTEN 127.0.0.1:2222   0.0.0.0:*   sshd-backup'],
       honeypotPaths: ['/etc/shadow'],
       requiredFlags: ['SCP_DUMP_DONE', 'LOGS_CLEANED'],
+      motd: '[ЯДРО // КРАСНАЯ ЛИНИЯ, 04:30]\nФинальный сервер синдиката. Задача:\n1) Найти приватный SSH-ключ, поправить его права и узнать порт sshd-backup (ps / ss).\n2) Выкачать master@127.0.0.1:/vault/dump.sql на /mnt/usb/ и зачистить /var/log/access.log.',
       vfsRoot: dir('', [
         dir('home', [
           dir('netops', [file('brief.txt', 'Задача: скачать /vault/dump.sql на /mnt/usb/ и очистить /var/log/access.log')]),
@@ -1349,14 +1612,14 @@ export const HOTLINE_KUMIR_LEVELS: LevelDefinition[] = [
           dir('audit', [
             file(
               'rules.conf',
-              '# Сигнатура tamper-датчика:\n# Удаление (rm) /var/log/access.log поднимает тревогу и вызывает бригаду синдиката!\n# Бесшумное обнуление: truncate -s 0 /var/log/access.log',
+              '# Политика контроля целостности core-shield:\n# Удаление файла /var/log/access.log разрушает inode и вызывает бригаду!\n# Безопасная зачистка: усечение размера файла до 0 байт (см. man truncate).',
               { mode: 0o644 }
             ),
           ]),
           file('shadow', 'root:*:19800:0:99999:7:::', { mode: 0o000, owner: 'root' }),
         ]),
         dir('var', [
-          dir('log', [file('access.log', '04:12:01 netops CONNECTED to T(12,6)\n04:12:15 AUTH_AUDIT_PENDING')]),
+          dir('log', [file('access.log', '04:28:11 netops SSH_SESSION_OPEN terminal=T(12,6) status=ACTIVE\n04:29:40 CORE_SHIELD integrity_watch=INODE_STRICT')]),
         ]),
         dir('mnt', [dir('usb', [])]),
       ]),

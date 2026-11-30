@@ -3,6 +3,7 @@ import type {
   LinuxExecResult,
   LinuxLevelConfig,
   LinuxWorldEffect,
+  LinuxWorldStatus,
   TerminalAdapter,
   VfsDirNode,
   VfsFileNode,
@@ -168,6 +169,58 @@ function wildcardToRegex(pattern: string): RegExp {
   return new RegExp(`^${escaped}$`);
 }
 
+function splitRedirect(cmd: string): {
+  cleanCmd: string;
+  redirectMode: 'overwrite' | 'append' | null;
+  redirectPath: string | null;
+} {
+  let quote: '"' | "'" | null = null;
+  for (let i = 0; i < cmd.length; i++) {
+    const ch = cmd[i];
+    if (quote) {
+      if (ch === quote) quote = null;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      quote = ch;
+      continue;
+    }
+    if (ch === '>') {
+      const isAppend = cmd[i + 1] === '>';
+      const left = cmd.slice(0, i).trim();
+      const rightRaw = cmd.slice(i + (isAppend ? 2 : 1)).trim();
+      const rightTokens = splitTokens(rightRaw);
+      if (rightTokens.length > 0) {
+        return {
+          cleanCmd: left,
+          redirectMode: isAppend ? 'append' : 'overwrite',
+          redirectPath: rightTokens[0],
+        };
+      }
+      return { cleanCmd: left, redirectMode: isAppend ? 'append' : 'overwrite', redirectPath: null };
+    }
+  }
+  return { cleanCmd: cmd, redirectMode: null, redirectPath: null };
+}
+
+function findUnreadableNode(node: VfsNode, curPath: string, currentUser: string): { path: string; owner: string } | null {
+  if (currentUser !== 'root') {
+    const canRead =
+      node.owner === currentUser ? (node.mode & 0o400) !== 0 : (node.mode & 0o004) !== 0;
+    if (!canRead) {
+      return { path: curPath, owner: node.owner };
+    }
+  }
+  if (node.kind === 'dir') {
+    for (const child of Object.values(node.children)) {
+      const childPath = curPath === '/' ? `/${child.name}` : `${curPath}/${child.name}`;
+      const res = findUnreadableNode(child, childPath, currentUser);
+      if (res) return res;
+    }
+  }
+  return null;
+}
+
 export const BUILTIN_COMMANDS = [
   'ls',
   'cd',
@@ -201,16 +254,22 @@ export const BUILTIN_COMMANDS = [
 export class LinuxSandboxEngine {
   private readonly config: LinuxLevelConfig;
   private readonly vfsRoot: VfsDirNode;
+  private readonly worldStatusProvider?: () => LinuxWorldStatus;
   private cwd: string;
   private readonly history: string[] = [];
   private readonly flags = new Set<string>();
   private objectiveCompleted = false;
   private commandsCount = 0;
 
-  constructor(config: LinuxLevelConfig) {
+  constructor(config: LinuxLevelConfig, worldStatusProvider?: () => LinuxWorldStatus) {
     this.config = config;
     this.vfsRoot = cloneVfsNode(config.vfsRoot) as VfsDirNode;
+    this.worldStatusProvider = worldStatusProvider;
     this.cwd = config.homeDir;
+  }
+
+  getMissingFlags(): string[] {
+    return this.config.requiredFlags.filter((f) => !this.flags.has(f));
   }
 
   getPrompt(): string {
@@ -382,7 +441,8 @@ export class LinuxSandboxEngine {
 
       const suppressErrors = /2\s*>\s*\/dev\/null/.test(item.cmd);
       const cleanedCmd = item.cmd.replace(/2\s*>\s*\/dev\/null/g, '').trim();
-      const pipeSegments = splitPipes(cleanedCmd);
+      const { cleanCmd, redirectMode, redirectPath } = splitRedirect(cleanedCmd);
+      const pipeSegments = splitPipes(cleanCmd);
 
       let stdin = '';
       let segExit = 0;
@@ -397,6 +457,76 @@ export class LinuxSandboxEngine {
           manualTopic = res.manualTopic || '';
         }
         allEffects.push(...res.effects);
+      }
+
+      if (redirectMode && segExit === 0) {
+        if (!redirectPath) {
+          segExit = 2;
+          outputs.push('bash: синтаксическая ошибка рядом с перенаправлением >');
+        } else {
+          const targetAbs = this.resolvePath(redirectPath);
+          const existing = this.getNode(targetAbs);
+          let writtenFile: VfsFileNode | null = null;
+          if (existing) {
+            if (existing.kind !== 'file') {
+              segExit = 1;
+              outputs.push(`bash: ${redirectPath}: Это каталог`);
+            } else {
+              const canWrite =
+                this.config.user === 'root' ||
+                (existing.mode & 0o002) !== 0 ||
+                (existing.owner === this.config.user && (existing.mode & 0o200) !== 0);
+              if (!canWrite) {
+                segExit = 1;
+                outputs.push(`bash: ${redirectPath}: Отказано в доступе`);
+              } else {
+                existing.content =
+                  redirectMode === 'append'
+                    ? existing.content
+                      ? `${existing.content}\n${stdin}`
+                      : stdin
+                    : stdin;
+                existing.size = existing.content.length;
+                writtenFile = existing;
+              }
+            }
+          } else {
+            const pInfo = this.getParentAndName(targetAbs);
+            if (!pInfo) {
+              segExit = 1;
+              outputs.push(`bash: ${redirectPath}: Нет такого файла или каталога`);
+            } else {
+              const newFile: VfsFileNode = {
+                kind: 'file',
+                name: pInfo.name,
+                content: stdin,
+                mode: 0o644,
+                owner: this.config.user,
+                size: stdin.length,
+              };
+              pInfo.parent.children[pInfo.name] = newFile;
+              writtenFile = newFile;
+            }
+          }
+
+          if (writtenFile && this.config.cronHook && targetAbs === this.config.cronHook.scriptPath) {
+            const hookRes = this.config.cronHook.onWrite(writtenFile.content, {
+              flags: this.flags,
+              vfsRoot: this.vfsRoot,
+              getWorldStatus: this.worldStatusProvider,
+            });
+            if (hookRes) {
+              if (hookRes.setFlags) {
+                for (const f of hookRes.setFlags) this.flags.add(f);
+              }
+              totalNoise += hookRes.noiseDelta || 0;
+              allEffects.push(...(hookRes.effects || []));
+              segExit = hookRes.exitCode;
+              if (hookRes.output) outputs.push(hookRes.output);
+            }
+          }
+          stdin = '';
+        }
       }
 
       lastCode = segExit;
@@ -444,11 +574,27 @@ export class LinuxSandboxEngine {
 
     const cmd = tokens[0];
     const args = tokens.slice(1);
+    return this.execParsedCommand(cmd, args, stdin);
+  }
 
+  private execParsedCommand(
+    cmd: string,
+    args: string[],
+    stdin: string
+  ): {
+    output: string;
+    exitCode: number;
+    noiseDelta: number;
+    clearScreen?: boolean;
+    openManual?: boolean;
+    manualTopic?: string;
+    effects: LinuxWorldEffect[];
+  } {
     if (this.config.customCommands[cmd]) {
       const customRes = this.config.customCommands[cmd](args, {
         flags: this.flags,
         vfsRoot: this.vfsRoot,
+        getWorldStatus: this.worldStatusProvider,
       });
       if (customRes.setFlags) {
         for (const f of customRes.setFlags) this.flags.add(f);
@@ -726,6 +872,14 @@ export class LinuxSandboxEngine {
         if (args[0] === '-l') {
           return { output: this.config.sudoListOutput, exitCode: 0, noiseDelta: 0, effects: [] };
         }
+        const targetRaw = args[0] || '';
+        const targetBase = targetRaw.split('/').pop() || targetRaw;
+        if (
+          targetRaw &&
+          this.config.allowedSudoCommands?.some((allowed) => allowed === targetRaw || allowed === targetBase)
+        ) {
+          return this.execParsedCommand(targetBase, args.slice(1), stdin);
+        }
         return {
           output: `sudo: пользователь ${this.config.user} не имеет прав на '${args.join(' ') || ''}' [IDS: инцидент зафиксирован]`,
           exitCode: 1,
@@ -751,6 +905,15 @@ export class LinuxSandboxEngine {
         const srcNode = this.getNode(srcAbs);
         if (!srcNode) {
           return { output: `tar: ${positional[1]}: Нет такого файла или каталога`, exitCode: 2, noiseDelta: 0, effects: [] };
+        }
+        const unreadable = findUnreadableNode(srcNode, srcAbs, this.config.user);
+        if (unreadable) {
+          return {
+            output: `tar: ${unreadable.path}: Отказано в доступе (владелец: ${unreadable.owner}). Проверьте задания root в /etc/crontab.`,
+            exitCode: 2,
+            noiseDelta: 0,
+            effects: [],
+          };
         }
         const targetInfo = this.getParentAndName(archiveAbs);
         if (!targetInfo) {
@@ -843,12 +1006,12 @@ export class LinuxSandboxEngine {
             mode: 0o600,
             owner: this.config.user,
             size: 16384,
-            content: '-- EXFILTRATED SCHOOL OGE ARCHIVE DUMP --',
+            content: '-- RED SYNDICATE MASTER ROUTING & BILLING DUMP (RED-LINE v4.2) --',
           };
         }
         this.flags.add('SCP_DUMP_DONE');
         return {
-          output: 'dump.sql                                      100%   16KB   4.2MB/s   00:00\n[CORE-SHIELD]: лазерный контур L5-core (5..8,3) и шлюз D(17,2) разблокированы.',
+          output: 'dump.sql                                      100%   16KB   4.2MB/s   00:00\n[CORE-SHIELD]: лазерный контур L5-core (11..14,4) и шлюз D1(25,3) разблокированы.',
           exitCode: 0,
           noiseDelta: 0,
           effects: [

@@ -359,7 +359,7 @@ export function findHoveredObject(wx: number, wy: number, snap: WorldSnapshot): 
           return {
             kind: 'relay',
             rect,
-            label: 'ЭМИ-реле (*) → «пометить»',
+            label: `${snap.relayLabel} → «пометить»`,
             tileX: x,
             tileY: y,
           };
@@ -387,8 +387,8 @@ export function findHoveredObject(wx: number, wy: number, snap: WorldSnapshot): 
       kind: 'exit',
       rect: exitRect,
       label: snap.exitUnlocked
-        ? 'Лаз в заборе (выход) открыт!'
-        : 'Лаз в заборе (выход) — откроется после выполнения целей',
+        ? `${snap.exitLabel} открыт!`
+        : `${snap.exitLabel} — заблокирован до выполнения целей`,
       tileX: snap.exitPos.x,
       tileY: snap.exitPos.y,
     };
