@@ -352,6 +352,27 @@ export interface LevelResult {
 
 export type InteractableCategory = 'crate' | 'plant' | 'urn' | 'furniture' | 'item';
 
+export type ArtifactKind = 'document' | 'note' | 'badge' | 'schematic' | 'gear' | 'thought' | 'data';
+
+export type ArtifactOrigin = 'starter' | 'found' | 'hack';
+
+export interface ArtifactDefinition {
+  id: string;
+  title: string;
+  kind: ArtifactKind;
+  icon: string;
+  sourceLabel?: string;
+  documentHeader?: string;
+  documentText?: string;
+  thoughtText?: string;
+  required?: boolean;
+}
+
+export interface InventoryArtifact extends ArtifactDefinition {
+  origin: ArtifactOrigin;
+  collectedAtTurn: number;
+}
+
 export interface InteractableDefinition {
   id: string;
   x: number;
@@ -362,6 +383,7 @@ export interface InteractableDefinition {
   intelCode?: string;
   required?: boolean;
   drawIcon?: 'urn';
+  artifact?: Omit<ArtifactDefinition, 'id' | 'required'>;
 }
 
 export interface InteractableState extends InteractableDefinition {
@@ -424,6 +446,7 @@ export interface LevelDefinition {
     facing: Direction;
   }>;
   interactables?: InteractableDefinition[];
+  hackArtifact?: ArtifactDefinition;
   linuxConfig: LinuxLevelConfig;
   scene: LevelScene;
 }
@@ -463,6 +486,7 @@ export interface WorldSnapshot {
   requiredInteractableCount: number;
   lastInspectMessage: string | null;
   collectedIntel: Array<{ id: string; name: string; text: string; code?: string; category?: InteractableCategory }>;
+  inventory: InventoryArtifact[];
   exitUnlocked: boolean;
   activeLine: number | null;
   width: number;

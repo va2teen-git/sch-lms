@@ -92,10 +92,16 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     const missionDescText = await page.locator('#hk-mission-desc').innerText();
     expect(missionDescText).not.toMatch(/куратор|гбр/i);
     await expect(page.locator('#hk-mission-desc')).toContainText('ПК (T)');
-    await expect(page.locator('#hk-mission-panel #hk-intel-box')).toHaveCount(0);
-    await expect(page.locator('#hk-clues-panel #hk-intel-box')).toBeVisible();
-    await expect(page.locator('#hk-clue-slots [data-clue-slot]')).toHaveCount(6);
-    await expect(page.locator('#hk-clues-count')).toContainText('0/6');
+    await expect(page.locator('#hk-clues-panel')).toHaveCount(0);
+    await expect(page.locator('#hk-clue-slots')).toHaveCount(0);
+    await expect(page.locator('#hk-inventory-panel #hk-inventory-detail')).toBeVisible();
+    await expect(page.locator('#hk-inventory-grid [data-artifact-id]')).toHaveCount(2);
+    await expect(page.locator('#hk-inventory-count')).toContainText('2 · 0/8');
+    await expect(page.locator('#hk-inventory-grid [data-artifact-id="starter-mask-richard"]')).toBeVisible();
+    await expect(page.locator('#hk-inventory-grid [data-artifact-id="starter-usb"]')).toBeVisible();
+    await expect(page.locator('#hk-inventory-detail')).toContainText('Маска «Ричард»');
+    await page.locator('#hk-inventory-grid [data-artifact-id="starter-usb"]').click();
+    await expect(page.locator('#hk-inventory-detail')).toContainText('Накопитель /mnt/usb');
     await expect(page.locator('#hk-snippets')).toHaveCount(0);
     await expect(page.locator('#hk-command-ref')).toHaveCount(0);
 
@@ -130,7 +136,7 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
       const arenaPane = document.getElementById('hk-arena-pane').getBoundingClientRect();
       const missionPanel = document.getElementById('hk-mission-panel').getBoundingClientRect();
       const codePanel = document.getElementById('hk-code-panel').getBoundingClientRect();
-      const cluesPanel = document.getElementById('hk-clues-panel').getBoundingClientRect();
+      const inventoryPanel = document.getElementById('hk-inventory-panel').getBoundingClientRect();
       const editor = document.getElementById('hk-code-editor').getBoundingClientRect();
       const canvas = document.getElementById('hk-arena-canvas').getBoundingClientRect();
       const timer = document.getElementById('hk-turn-timer').getBoundingClientRect();
@@ -140,7 +146,7 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
         editorRatio: editorPane.width / total,
         arenaRatio: arenaPane.width / total,
         missionAboveEditor: missionPanel.bottom <= editor.top + 4,
-        cluesBelowEditor: codePanel.bottom <= cluesPanel.top + 4,
+        inventoryBelowEditor: codePanel.bottom <= inventoryPanel.top + 4,
         editorVisible: editor.width > 200 && editor.height > 150,
         canvasVisible: canvas.width > 600 && canvas.height > 150,
         timerVisible: timer.width > 40 && timer.height > 20,
@@ -152,7 +158,7 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     expect(layoutOk.arenaRatio).toBeGreaterThan(0.67);
     expect(layoutOk.arenaRatio).toBeLessThan(0.73);
     expect(layoutOk.missionAboveEditor).toBe(true);
-    expect(layoutOk.cluesBelowEditor).toBe(true);
+    expect(layoutOk.inventoryBelowEditor).toBe(true);
     expect(layoutOk.editorVisible).toBe(true);
     expect(layoutOk.canvasVisible).toBe(true);
     expect(layoutOk.timerVisible).toBe(true);
@@ -187,22 +193,39 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     await expect(page.locator('#hk-help-overlay')).toBeHidden();
     expect(await page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getState().turnIndex)).toBe(0);
 
-    // Inspect two interior objects (urn at 8,2 and locker at 10,2) -> fill 2/6 clue slots & switch between them
+    // Inspect two interior objects (urn at 8,2 and locker at 10,2) -> fill inventory artifacts, switch & open full inventory modal
     await enterEditorRun(page, 'вверх; вверх\nнц 7 раз\nвправо\nкц\nосмотреть сверху');
-    await expect(page.locator('#hk-clues-count')).toContainText('1/6');
-    await expect(page.locator('#hk-intel-box')).toContainText('УЛИКА #1');
-    await expect(page.locator('#hk-intel-box')).toContainText('.gate.conf');
+    await expect(page.locator('#hk-inventory-count')).toContainText('3 · 1/8');
+    await expect(page.locator('#hk-inventory-detail')).toContainText('Скомканный лист смены');
+    await expect(page.locator('#hk-inventory-detail')).toContainText('.gate.conf');
+    await expect(page.locator('#hk-inventory-detail')).toContainText('💭');
 
     await enterEditorRun(page, 'вправо; вправо; осмотреть сверху');
-    await expect(page.locator('#hk-clues-count')).toContainText('2/6');
-    await expect(page.locator('#hk-intel-box')).toContainText('УЛИКА #2');
-    await expect(page.locator('#hk-intel-box')).toContainText('unlock');
+    await expect(page.locator('#hk-inventory-count')).toContainText('4 · 2/8');
+    await expect(page.locator('#hk-inventory-detail')).toContainText('Журнал дежурств КПП');
+    await expect(page.locator('#hk-inventory-detail')).toContainText('unlock');
 
-    // Clicking slot 0 reads the first clue at any moment
-    await page.locator('[data-clue-slot="0"]').click();
-    await expect(page.locator('#hk-intel-box')).toContainText('УЛИКА #1');
-    await expect(page.locator('#hk-intel-box')).toContainText('.gate.conf');
+    // Clicking an earlier artifact switches the reader back at any moment
+    await page.locator('#hk-inventory-grid [data-artifact-id="l1-urn"]').click();
+    await expect(page.locator('#hk-inventory-detail')).toContainText('Скомканный лист смены');
+    await expect(page.locator('#hk-inventory-detail')).toContainText('.gate.conf');
     expect(await page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getState().inspectedCount)).toBe(2);
+
+    // Open full inventory modal, filter by category, inspect item, and close via Escape without advancing turns
+    const turnsBeforeInvModal = await page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getState().turnIndex);
+    await page.locator('#hk-btn-open-inventory').click();
+    await expect(page.locator('#hk-inventory-overlay')).toBeVisible();
+    await expect(page.locator('#hk-inventory-modal-list [data-artifact-id]')).toHaveCount(4);
+    await page.locator('#hk-inventory-filters [data-inv-filter="documents"]').click();
+    await expect(page.locator('#hk-inventory-modal-list [data-artifact-id]')).toHaveCount(2);
+    await page.locator('#hk-inventory-filters [data-inv-filter="gear"]').click();
+    await expect(page.locator('#hk-inventory-modal-list [data-artifact-id]')).toHaveCount(2);
+    await page.locator('#hk-inventory-modal-list [data-artifact-id="starter-usb"]').click();
+    await expect(page.locator('#hk-inventory-modal-viewer')).toContainText('Мысли бойца:');
+    await page.locator('#hk-inventory-filters [data-inv-filter="all"]').click();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#hk-inventory-overlay')).toBeHidden();
+    expect(await page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getState().turnIndex)).toBe(turnsBeforeInvModal);
 
     // Highlight rectangles are sized to individual objects (door != urn != sofa)
     const rectsCheck = await page.evaluate(() => {

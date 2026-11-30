@@ -9,6 +9,7 @@ import {
 } from './kumir-interpreter.ts';
 import { LinuxHackEngine } from './linux-hack-engine.ts';
 import { createSeededPrng } from './prng.ts';
+import { buildArtifactFromInteractable, createStarterArtifacts } from './inventory-catalog.ts';
 import type {
   AudioMood,
   CameraState,
@@ -18,6 +19,7 @@ import type {
   GamePhase,
   InteractableCategory,
   InteractableState,
+  InventoryArtifact,
   KumirError,
   KumirSensorReader,
   LaserState,
@@ -110,6 +112,7 @@ export class HotlineGameEngine {
   private lastInspectMessage: string | null = null;
   private lastRelayMessage: string | null = null;
   private readonly collectedIntel: Array<{ id: string; name: string; text: string; code?: string; category?: InteractableCategory }> = [];
+  private readonly inventory: InventoryArtifact[];
 
   private usedLoops = false;
   private usedConditions = false;
@@ -236,6 +239,7 @@ export class HotlineGameEngine {
     this.gbrEtaTurns = this.gbrEtaMaxTurns;
     this.gbrEtaSec = this.levelDef.gbrEtaSec + sprintSecBonus;
     this.idsMaxNoise = this.mask === 'sprint' ? 4 : 3;
+    this.inventory = createStarterArtifacts(this.mask);
 
     this.interactables = (this.levelDef.interactables || []).map((item) => ({
       ...item,
@@ -1198,6 +1202,16 @@ export class HotlineGameEngine {
         }
       } else if (eff.type === 'COMPLETE_HACK') {
         this.hackCompleted = true;
+        if (
+          this.levelDef.hackArtifact &&
+          !this.inventory.some((entry) => entry.id === this.levelDef.hackArtifact?.id)
+        ) {
+          this.inventory.push({
+            ...this.levelDef.hackArtifact,
+            origin: 'hack',
+            collectedAtTurn: this.turnIndex,
+          });
+        }
         events.push({
           type: 'TERMINAL_HACKED',
           x: this.terminalPos.x,
@@ -1388,12 +1402,16 @@ export class HotlineGameEngine {
           );
         }
         target.inspected = true;
-        this.lastInspectMessage = `${target.name}: ${target.inspectText}`;
+        const artifact = buildArtifactFromInteractable(target, this.turnIndex);
+        if (!this.inventory.some((entry) => entry.id === artifact.id)) {
+          this.inventory.push(artifact);
+        }
+        this.lastInspectMessage = `${artifact.title}: ${artifact.documentText || artifact.thoughtText || target.inspectText}`;
         if (!this.collectedIntel.some((entry) => entry.id === target.id)) {
           this.collectedIntel.push({
             id: target.id,
             name: target.name,
-            text: target.inspectText,
+            text: artifact.documentText || artifact.thoughtText || target.inspectText,
             code: target.intelCode,
             category: target.category,
           });
@@ -1910,6 +1928,7 @@ export class HotlineGameEngine {
       requiredInteractableCount: this.interactables.filter((item) => item.required).length,
       lastInspectMessage: this.lastInspectMessage,
       collectedIntel: this.collectedIntel.map((entry) => ({ ...entry })),
+      inventory: this.inventory.map((entry) => ({ ...entry })),
       exitUnlocked: this.isExitUnlocked(),
       activeLine: this.activeLine,
       width: this.width,
