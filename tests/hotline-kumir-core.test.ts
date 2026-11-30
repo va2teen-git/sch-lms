@@ -864,3 +864,23 @@ test('Artifact inventory: starter gear, inspected documents/thoughts, hack artif
     }
   }
 });
+
+test('Empty report compiles as a 1-tick wait turn without errors', () => {
+  const cEmpty = compileKumir('');
+  assert.equal(cEmpty.ok, true);
+  if (cEmpty.ok) assert.equal(cEmpty.program.locCount, 0);
+
+  const cComment = compileKumir('   \n| только комментарий\n  ');
+  assert.equal(cComment.ok, true);
+  if (cComment.ok) assert.equal(cComment.program.locCount, 0);
+
+  const g = new HotlineGameEngine(1, 'richard', 42);
+  g.startMission();
+  const before = g.getSnapshot();
+  const res = g.runProgramImmediate('');
+  assert.equal(res.compiledOk, true);
+  assert.equal(res.errors.length, 0);
+  assert.equal(res.snapshot.turnIndex, before.turnIndex + 1);
+  assert.equal(res.snapshot.player.x, before.player.x);
+  assert.equal(res.snapshot.player.y, before.player.y);
+});

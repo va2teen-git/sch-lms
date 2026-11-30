@@ -100,8 +100,7 @@ export function initHotlineKumirController(
   const missionDescEl = root.querySelector<HTMLElement>('#hk-mission-desc');
   const missionObjectivesEl = root.querySelector<HTMLUListElement>('#hk-mission-objectives');
   const inventoryCountEl = root.querySelector<HTMLElement>('#hk-inventory-count');
-  const inventoryGridEl = root.querySelector<HTMLDivElement>('#hk-inventory-grid');
-  const inventoryDetailEl = root.querySelector<HTMLDivElement>('#hk-inventory-detail');
+  const inventoryUnreadDotEl = root.querySelector<HTMLElement>('#hk-inventory-unread-dot');
   const btnOpenInventory = root.querySelector<HTMLButtonElement>('#hk-btn-open-inventory');
   const inventoryOverlay = root.querySelector<HTMLDivElement>('#hk-inventory-overlay');
   const btnInventoryClose = root.querySelector<HTMLButtonElement>('#hk-inventory-close');
@@ -130,12 +129,10 @@ export function initHotlineKumirController(
   const activeLineEl = root.querySelector<HTMLElement>('#hk-active-line-label');
 
   const btnRun = root.querySelector<HTMLButtonElement>('#hk-btn-run');
-  const btnStep = root.querySelector<HTMLButtonElement>('#hk-btn-step');
   const btnReset = root.querySelector<HTMLButtonElement>('#hk-btn-reset');
   const btnTrack = root.querySelector<HTMLButtonElement>('#hk-btn-track');
   const trackLabelEl = root.querySelector<HTMLElement>('#hk-track-label');
   const btnMute = root.querySelector<HTMLButtonElement>('#hk-btn-mute');
-  const btnOpenTerm = root.querySelector<HTMLButtonElement>('#hk-btn-open-term');
   const btnHint = root.querySelector<HTMLButtonElement>('#hk-btn-hint');
 
   // Camera & portrait controls
@@ -459,6 +456,22 @@ export function initHotlineKumirController(
     }
   };
 
+  const syncInventoryButtonBadge = (snap: WorldSnapshot) => {
+    const items = snap.inventory;
+    if (inventoryCountEl) {
+      inventoryCountEl.textContent = `${items.length} · ${snap.inspectedCount}/${snap.interactables.length}`;
+    }
+    const hasUnread = unreadArtifactIds.size > 0;
+    if (inventoryUnreadDotEl) {
+      inventoryUnreadDotEl.classList.toggle('hidden', !hasUnread);
+    }
+    if (btnOpenInventory) {
+      btnOpenInventory.className = hasUnread
+        ? 'px-2 py-1 text-[11px] font-black bg-amber-900/95 hover:bg-amber-800 text-amber-100 border-2 border-pink-400 rounded-0 cursor-pointer flex items-center gap-1.5'
+        : 'px-2 py-1 text-[11px] font-bold bg-amber-950/90 hover:bg-amber-900 text-amber-200 border border-amber-400/80 rounded-0 cursor-pointer flex items-center gap-1.5';
+    }
+  };
+
   const renderInventoryPanel = (snap: WorldSnapshot) => {
     const items = snap.inventory;
     const isInitialBootstrap = knownArtifactIds.size === 0;
@@ -482,66 +495,25 @@ export function initHotlineKumirController(
       selectedArtifactId = items[0]?.id ?? null;
     }
 
-    if (selectedArtifactId) {
+    const modalOpen = Boolean(inventoryOverlay && !inventoryOverlay.classList.contains('hidden'));
+    if (modalOpen && selectedArtifactId) {
       unreadArtifactIds.delete(selectedArtifactId);
     }
 
-    if (inventoryCountEl) {
-      inventoryCountEl.textContent = `${items.length} · ${snap.inspectedCount}/${snap.interactables.length}`;
-    }
+    syncInventoryButtonBadge(snap);
 
-    if (inventoryGridEl) {
-      inventoryGridEl.innerHTML = '';
-      for (const item of items) {
-        const meta = ARTIFACT_KIND_META[item.kind] || ARTIFACT_KIND_META.document;
-        const isActive = item.id === selectedArtifactId;
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.dataset.artifactId = item.id;
-        btn.title = `${item.title} (${meta.label}) — нажмите для просмотра`;
-        btn.setAttribute('aria-pressed', isActive ? 'true' : 'false');
-        btn.className = `h-7 px-1.5 text-[10px] font-bold rounded-0 cursor-pointer flex items-center gap-1 min-w-0 ${
-          isActive ? meta.slotActiveClass : meta.slotIdleClass
-        }`;
-
-        const iconEl = document.createElement('span');
-        iconEl.className = 'shrink-0';
-        iconEl.textContent = item.icon;
-        btn.appendChild(iconEl);
-
-        const labelEl = document.createElement('span');
-        labelEl.className = 'truncate';
-        labelEl.textContent = item.title;
-        btn.appendChild(labelEl);
-
-        if (unreadArtifactIds.has(item.id)) {
-          const dot = document.createElement('span');
-          dot.className = 'w-1.5 h-1.5 bg-pink-400 shrink-0';
-          btn.appendChild(dot);
-        }
-
-        inventoryGridEl.appendChild(btn);
-      }
-    }
-
-    if (inventoryDetailEl) {
-      const selected = items.find((item) => item.id === selectedArtifactId) || items[0];
-      if (selected) {
-        renderArtifactContent(inventoryDetailEl, selected, false);
-      } else {
-        inventoryDetailEl.innerHTML = '';
-        inventoryDetailEl.textContent =
-          'Инвентарь пуст. Подойдите к объекту [?] и введите «осмотреть».';
-      }
-    }
-
-    if (inventoryOverlay && !inventoryOverlay.classList.contains('hidden')) {
+    if (modalOpen) {
       renderInventoryModal(snap);
     }
   };
 
   const openInventoryModal = () => {
-    renderInventoryModal(engine.getSnapshot());
+    const snap = engine.getSnapshot();
+    if (selectedArtifactId) {
+      unreadArtifactIds.delete(selectedArtifactId);
+    }
+    syncInventoryButtonBadge(snap);
+    renderInventoryModal(snap);
     if (inventoryOverlay) {
       inventoryOverlay.classList.remove('hidden');
       inventoryOverlay.classList.add('flex');
@@ -1232,28 +1204,6 @@ export function initHotlineKumirController(
     void runCode();
   });
 
-  btnStep?.addEventListener('click', () => {
-    audio.unlock();
-    consecutiveTimeouts = 0;
-    const snap = engine.getSnapshot();
-    if (snap.phase === 'BRIEFING') engine.startMission();
-    const prep = engine.prepareProgramTurn(codeEditor.value);
-    if (!prep.ok) {
-      if (errorBox) {
-        errorBox.textContent = prep.errors[0].messageRu;
-        errorBox.classList.remove('hidden');
-      }
-      return;
-    }
-    if (algoAdvisorEl) {
-      algoAdvisorEl.classList.add('hidden');
-    }
-    const step = engine.stepNextAction();
-    updateUi(step.snapshot, step.events);
-    if (step.openedHelp) openHelpModal(step.helpTopic);
-    if (step.openedTerminal) openTerminalModal();
-  });
-
   btnReset?.addEventListener('click', () => {
     loadLevel(currentLevelId, selectedMask, false);
   });
@@ -1275,10 +1225,6 @@ export function initHotlineKumirController(
   btnMute?.addEventListener('click', () => {
     audio.toggleMute();
     updateUi(engine.getSnapshot(), []);
-  });
-
-  btnOpenTerm?.addEventListener('click', () => {
-    openTerminalModal();
   });
 
   btnTermClose?.addEventListener('click', () => {
@@ -1446,7 +1392,6 @@ export function initHotlineKumirController(
     unreadArtifactIds.delete(artifactId);
     renderInventoryPanel(snap);
   };
-  inventoryGridEl?.addEventListener('click', onInventoryArtifactClick);
   inventoryModalListEl?.addEventListener('click', onInventoryArtifactClick);
 
   const onInventoryFilterClick = (e: Event) => {
@@ -1729,7 +1674,6 @@ export function initHotlineKumirController(
     canvas.removeEventListener('wheel', onCanvasWheel);
     codeEditor.removeEventListener('paste', blockPasteOrDrop);
     codeEditor.removeEventListener('drop', blockPasteOrDrop);
-    inventoryGridEl?.removeEventListener('click', onInventoryArtifactClick);
     inventoryModalListEl?.removeEventListener('click', onInventoryArtifactClick);
     inventoryFiltersEl?.removeEventListener('click', onInventoryFilterClick);
     unbindTerminal();

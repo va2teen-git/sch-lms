@@ -422,15 +422,15 @@ class KumirParser {
       let isSpeedWrapped = false;
 
       if (this.peek().kind === 'EOF') {
-        this.fail(
-          'E_PARSE_UNEXPECTED_TOKEN',
-          1,
-          1,
-          'Строка 1: бланк рапорта пуст. Запиши Старшему хотя бы одно действие (например: «вправо»).'
-        );
-      }
-
-      if (this.peek().kind === 'WORD' && this.peek().norm === 'алг') {
+        isSpeedWrapped = true;
+        const eofTok = this.peek();
+        const span = this.spanFrom(eofTok, eofTok);
+        algorithms[normalizeWord(entryAlg)] = {
+          name: entryAlg,
+          body: [{ kind: 'ACTION', action: 'WAIT', span }],
+          span,
+        };
+      } else if (this.peek().kind === 'WORD' && this.peek().norm === 'алг') {
         let index = 0;
         while (this.peek().kind === 'WORD' && this.peek().norm === 'алг') {
           const decl = this.parseAlgDecl(index);
