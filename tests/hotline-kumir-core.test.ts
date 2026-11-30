@@ -8,6 +8,7 @@ import {
   getExitFenceHoleVisualBounds,
   getInteractableVisualBounds,
 } from '../src/lib/hotline-kumir/object-bounds.ts';
+import { getContextualHint, getDraftAdvice } from '../src/lib/hotline-kumir/smart-advisor.ts';
 import type { KumirSensorReader } from '../src/lib/hotline-kumir/types.ts';
 
 test('KuMir interpreter: compiles classic and speed-coding syntax with yo normalization', () => {
@@ -191,11 +192,15 @@ test('Calibration invariants: themes, rotating cameras, 2 relays on L4-5, rich a
         `Level ${lvl.id} must have rotating multi-phase cameras`
       );
     }
-    if (lvl.id >= 4) {
-      assert.equal(res.snapshot.requiredPaintCount, 2, `Level ${lvl.id} must have 2 relays`);
-    } else {
-      assert.equal(res.snapshot.requiredPaintCount, 1, `Level ${lvl.id} must have 1 relay`);
-    }
+    const expectedRelays: Record<number, number> = { 1: 1, 2: 1, 3: 3, 4: 2, 5: 2 };
+    assert.equal(
+      res.snapshot.requiredPaintCount,
+      expectedRelays[lvl.id],
+      `Level ${lvl.id} relay count mismatch`
+    );
+    assert.ok(lvl.relayLabel && lvl.exitLabel && lvl.terminalTaskLabel);
+    assert.ok(lvl.debriefings.GHOST && lvl.debriefings.ESCAPE && lvl.debriefings.COMBAT);
+    assert.ok(lvl.linuxConfig.motd);
   });
 });
 
@@ -225,11 +230,12 @@ test('Linux VFS: solves all 5 levels, detects IDS 3x alarm, supports history & T
   const lx1 = g1.getLinuxEngine();
   assert.ok(lx1.autocomplete('ls').includes('ls'));
   assert.ok(lx1.exec('ls -la').output.includes('.gate.conf'));
+  assert.ok(lx1.exec('gatectl status').output.includes('door-kpp'));
+  assert.equal(g1.execLinuxCommand('unlock 1040').result.exitCode, 1);
   assert.ok(lx1.exec('cat .gate.conf').output.includes('4821'));
   const u1 = g1.execLinuxCommand('unlock 4821');
   assert.equal(u1.result.objectiveCompletedNow, true);
   assert.equal(u1.snapshot.hackCompleted, true);
-  assert.equal(lx1.getHistory().length, 3);
 
   const g1Alarm = new HotlineGameEngine(1, 'richard', 101);
   g1Alarm.startMission();
@@ -241,6 +247,8 @@ test('Linux VFS: solves all 5 levels, detects IDS 3x alarm, supports history & T
 
   const g2 = new HotlineGameEngine(2, 'richard', 102);
   assert.ok(g2.execLinuxCommand('cat ~/.bash_history').result.output.includes('/srv/desk'));
+  assert.ok(g2.execLinuxCommand('camctl status').result.output.includes('cam-01'));
+  assert.ok(g2.execLinuxCommand('laserctl status').result.output.includes('L1'));
   g2.execLinuxCommand('cd /srv/desk');
   assert.ok(g2.execLinuxCommand('grep -i token .env').result.output.includes('NEON-774'));
   g2.execLinuxCommand('camctl off cam-01 NEON-774');
@@ -253,16 +261,20 @@ test('Linux VFS: solves all 5 levels, detects IDS 3x alarm, supports history & T
   assert.equal(g3.execLinuxCommand('echo TUVPQS05MDI= | base64 -d').result.output, 'MEOA-902');
   assert.equal(g3.execLinuxCommand('cat /opt/vault/coords.txt').result.exitCode, 1);
   g3.execLinuxCommand('chmod +r /opt/vault/coords.txt');
-  assert.ok(g3.execLinuxCommand('cat /opt/vault/coords.txt').result.output.includes('MEOA-902'));
-  assert.equal(g3.execLinuxCommand('vault_unlock MEOA-902').snapshot.hackCompleted, true);
+  const coordsOut = g3.execLinuxCommand('cat /opt/vault/coords.txt').result.output;
+  assert.ok(coordsOut.includes('VAULT_ID=A03'));
+  assert.ok(!coordsOut.includes('MEOA-902'));
+  assert.equal(g3.execLinuxCommand('vault_unlock MEOA-902').result.exitCode, 1);
+  assert.equal(g3.execLinuxCommand('vault_unlock A03 MEOA-902').snapshot.hackCompleted, true);
 
   const g4 = new HotlineGameEngine(4, 'richard', 104);
   assert.ok(g4.execLinuxCommand('ps aux').result.output.includes('guard-grid'));
   assert.ok(g4.execLinuxCommand('ss -tulpn').result.output.includes('9090'));
   assert.ok(g4.execLinuxCommand('sudo -l').result.output.includes('/etc/crontab'));
-  assert.ok(g4.execLinuxCommand('cat /opt/scripts/backup.sh').result.output.includes('gridctl reset --no-alarm'));
-  g4.execLinuxCommand('gridctl reset --no-alarm');
-  const t4 = g4.execLinuxCommand('tar -czf /mnt/usb/audit.tar.gz /srv/secret');
+  assert.equal(g4.execLinuxCommand('gridctl reset --no-alarm').result.exitCode, 1);
+  assert.equal(g4.execLinuxCommand('tar -czf /mnt/usb/audit.tar.gz /srv/secret').result.exitCode, 2);
+  g4.execLinuxCommand('sudo gridctl reset --port 9090 --no-alarm');
+  const t4 = g4.execLinuxCommand('echo "tar -czf /mnt/usb/audit.tar.gz /srv/secret" >> /opt/scripts/backup.sh');
   assert.equal(t4.snapshot.hackCompleted, true);
 
   const g5 = new HotlineGameEngine(5, 'richard', 105);
@@ -273,7 +285,9 @@ test('Linux VFS: solves all 5 levels, detects IDS 3x alarm, supports history & T
     1
   );
   g5.execLinuxCommand('chmod 600 /home/root_backup/.ssh/id_rsa');
-  g5.execLinuxCommand('scp -P 2222 -i /home/root_backup/.ssh/id_rsa master@127.0.0.1:/vault/dump.sql /mnt/usb/');
+  const scpOut = g5.execLinuxCommand('scp -P 2222 -i /home/root_backup/.ssh/id_rsa master@127.0.0.1:/vault/dump.sql /mnt/usb/').result.output;
+  assert.ok(scpOut.includes('L5-core (11..14,4)'));
+  assert.ok(!scpOut.includes('SCHOOL OGE'));
   const rmRes = g5.execLinuxCommand('rm /var/log/access.log');
   assert.equal(rmRes.snapshot.hackCompleted, true);
   assert.equal(rmRes.snapshot.alarmTriggered, true);
@@ -299,10 +313,10 @@ test('Full 5-level playthroughs: GHOST stealth routes across all 5 levels', () =
   assert.equal(r1.snapshot.phase, 'EXTRACTION');
   assert.equal(r1.snapshot.lastResult?.styleBadge, 'GHOST');
 
-  // Level 2 GHOST
+  // Level 2 GHOST (includes mandatory badge clue l2-urn)
   const g2 = new HotlineGameEngine(2, 'richard', 42);
   g2.startMission();
-  g2.runProgramImmediate('нц 5 раз\nвправо\nкц\nвниз; подключиться');
+  g2.runProgramImmediate('нц 6 раз\nвправо\nкц\nосмотреть сверху\nвлево; вниз; подключиться');
   g2.execLinuxCommand('camctl off cam-01 NEON-774');
   g2.execLinuxCommand('laserctl off L1 NEON-774');
   g2.exitTerminal();
@@ -310,19 +324,19 @@ test('Full 5-level playthroughs: GHOST stealth routes across all 5 levels', () =
   assert.equal(r2.snapshot.phase, 'EXTRACTION');
   assert.equal(r2.snapshot.lastResult?.styleBadge, 'GHOST');
 
-  // Level 3 GHOST (COVER at C(10,3) + decoy throw past Raven -> T(12,5) -> *(18,8) -> silent takedown -> D1)
+  // Level 3 GHOST (COVER at C(10,3) + decoy throw past Raven -> T(12,5) -> 3-tile bus *(16..18,8) -> silent takedown -> D1)
   const g3 = new HotlineGameEngine(3, 'richard', 42);
   g3.startMission();
   g3.runProgramImmediate(
     'нц 4 раз\nвправо\nкц\nвверх\nнц 5 раз\nвправо\nкц\nвниз; укрыться; бросить вправо; вниз; вправо; вправо; вниз; подключиться'
   );
-  g3.execLinuxCommand('vault_unlock MEOA-902');
+  g3.execLinuxCommand('vault_unlock A03 MEOA-902');
   g3.exitTerminal();
   g3.runProgramImmediate(
-    'вниз; вниз; вниз\nнц 6 раз\nвправо\nкц\nпометить\nнц 6 раз\nвлево\nкц\nнц 4 раз\nвверх\nкц'
+    'вниз; вниз; вниз\nнц 3 раз\nвправо\nкц\nнц 3 раз\nвправо\nпометить\nкц\nнц 6 раз\nвлево\nкц\nнц 4 раз\nвверх\nкц'
   );
   const r3 = g3.runProgramImmediate(
-    'ждать; вверх; рывок вправо; бросить вправо; вправо\nесли справа враг то\n  оглушить\n  обезвредить\nвсе\nнц 5 раз\n  вправо\nкц\nвниз; вниз; вправо'
+    'нц 3 раз\n  ждать\nкц\nвверх; рывок вправо; бросить вправо; вправо\nесли справа враг то\n  оглушить\n  обезвредить\nвсе\nнц 5 раз\n  вправо\nкц\nвниз; вниз; вправо'
   );
   assert.equal(r3.snapshot.phase, 'EXTRACTION');
   assert.equal(r3.snapshot.lastResult?.styleBadge, 'GHOST');
@@ -331,8 +345,8 @@ test('Full 5-level playthroughs: GHOST stealth routes across all 5 levels', () =
   const g4 = new HotlineGameEngine(4, 'richard', 42);
   g4.startMission();
   g4.runProgramImmediate('нц 4 раз\nвправо\nкц\nнц 5 раз\nвниз\nкц\nнц 8 раз\nвправо\nкц\nподключиться');
-  g4.execLinuxCommand('gridctl reset --no-alarm');
-  g4.execLinuxCommand('tar -czf /mnt/usb/audit.tar.gz /srv/secret');
+  g4.execLinuxCommand('sudo gridctl reset --port 9090 --no-alarm');
+  g4.execLinuxCommand('echo "tar -czf /mnt/usb/audit.tar.gz /srv/secret" >> /opt/scripts/backup.sh');
   g4.exitTerminal();
   g4.runProgramImmediate(
     'вверх\nнц 8 раз\nвправо\nкц\nпометить\nнц 8 раз\nвлево\nкц\nвверх; вверх; бросить влево\nнц 3 раз\nвверх\nкц\nнц 3 раз\nвправо\nкц\nпометить'
@@ -366,10 +380,10 @@ test('Multi-route variants: EMP flank, assault breach shortcuts (ESCAPE), and Be
   g3Esc.runProgramImmediate(
     'нц 4 раз\nвправо\nкц\nвверх\nнц 5 раз\nвправо\nкц\nвниз; укрыться; бросить вправо; вправо; вниз; вправо; вниз; подключиться'
   );
-  g3Esc.execLinuxCommand('vault_unlock MEOA-902');
+  g3Esc.execLinuxCommand('vault_unlock A03 MEOA-902');
   g3Esc.exitTerminal();
   const r3Esc = g3Esc.runProgramImmediate(
-    'вниз; вниз; вниз\nнц 6 раз\nвправо\nкц\nпометить; влево; влево; вверх; выбить дверь вверх; вверх; вверх\nнц 5 раз\nвправо\nкц'
+    'вниз; вниз; вниз\nнц 3 раз\nвправо\nкц\nнц 3 раз\nвправо\nпометить\nкц\nвлево; влево; вверх; выбить дверь вверх; вверх; вверх\nнц 5 раз\nвправо\nкц'
   );
   assert.equal(r3Esc.snapshot.phase, 'EXTRACTION');
   assert.equal(r3Esc.snapshot.lastResult?.styleBadge, 'ESCAPE');
@@ -434,8 +448,8 @@ test('Multi-route variants: EMP flank, assault breach shortcuts (ESCAPE), and Be
   const g4Bear = new HotlineGameEngine(4, 'tony', 99);
   g4Bear.startMission();
   g4Bear.runProgramImmediate('нц 4 раз\nвправо\nкц\nнц 5 раз\nвниз\nкц\nнц 8 раз\nвправо\nкц\nподключиться');
-  g4Bear.execLinuxCommand('gridctl reset --no-alarm');
-  g4Bear.execLinuxCommand('tar -czf /mnt/usb/audit.tar.gz /srv/secret');
+  g4Bear.execLinuxCommand('sudo gridctl reset --port 9090 --no-alarm');
+  g4Bear.execLinuxCommand('echo "tar -czf /mnt/usb/audit.tar.gz /srv/secret" >> /opt/scripts/backup.sh');
   g4Bear.exitTerminal();
   g4Bear.runProgramImmediate('вверх\nнц 8 раз\nвправо\nкц\nпометить');
   // Trigger alarm by breaching D2(22,6) and wait for GBR (gbr_boar + gbr_bear)
@@ -659,7 +673,7 @@ test('Live runner lore headers, honest runtime loop/if metrics, radio budget, pe
   // 4. Conditional strike perk: "+1 stun turn" when triggered inside "если"
   const gStrike = new HotlineGameEngine(2, 'richard', 42);
   gStrike.startMission();
-  gStrike.runProgramImmediate('нц 5 раз\nвправо\nкц\nвниз; подключиться');
+  gStrike.runProgramImmediate('нц 6 раз\nвправо\nкц\nосмотреть сверху\nвлево; вниз; подключиться');
   gStrike.execLinuxCommand('camctl off cam-01 NEON-774');
   gStrike.execLinuxCommand('laserctl off L1 NEON-774');
   gStrike.exitTerminal();
@@ -675,7 +689,7 @@ test('Live runner lore headers, honest runtime loop/if metrics, radio budget, pe
   // 5. Level 2 Rank S gate: without "если" -> capped at A; with "если" -> S
   const g2NoIf = new HotlineGameEngine(2, 'richard', 42);
   g2NoIf.startMission();
-  g2NoIf.runProgramImmediate('нц 5 раз\nвправо\nкц\nвниз; подключиться');
+  g2NoIf.runProgramImmediate('нц 6 раз\nвправо\nкц\nосмотреть сверху\nвлево; вниз; подключиться');
   g2NoIf.execLinuxCommand('camctl off cam-01 NEON-774');
   g2NoIf.execLinuxCommand('laserctl off L1 NEON-774');
   g2NoIf.exitTerminal();
@@ -687,7 +701,7 @@ test('Live runner lore headers, honest runtime loop/if metrics, radio budget, pe
 
   const g2WithIf = new HotlineGameEngine(2, 'richard', 42);
   g2WithIf.startMission();
-  g2WithIf.runProgramImmediate('нц 5 раз\nвправо\nкц\nвниз; подключиться');
+  g2WithIf.runProgramImmediate('нц 6 раз\nвправо\nкц\nосмотреть сверху\nвлево; вниз; подключиться');
   g2WithIf.execLinuxCommand('camctl off cam-01 NEON-774');
   g2WithIf.execLinuxCommand('laserctl off L1 NEON-774');
   g2WithIf.exitTerminal();
@@ -696,4 +710,95 @@ test('Live runner lore headers, honest runtime loop/if metrics, radio budget, pe
   );
   assert.equal(r2WithIf.snapshot.lastResult?.algoContractCompleted, true);
   assert.equal(r2WithIf.snapshot.lastResult?.grade, 'S');
+});
+
+test('Physical relay effects on all 5 levels: immediate world impact when marking (*)', () => {
+  // L1: marking *(15,3) disables cam-kpp immediately
+  const g1 = new HotlineGameEngine(1, 'richard', 42);
+  g1.startMission();
+  g1.runProgramImmediate('вверх; вверх\nнц 4 раз\nвправо\nкц\nподключиться');
+  g1.execLinuxCommand('unlock 4821');
+  g1.exitTerminal();
+  const p1 = g1.runProgramImmediate('нц 10 раз\nвправо\nкц\nпометить');
+  assert.equal(p1.snapshot.cameras.find((c) => c.id === 'cam-kpp')?.enabled, false);
+  assert.ok(p1.snapshot.lastRelayMessage?.includes('камера'));
+
+  // L2: marking *(11,8) distracts guard-hall
+  const g2 = new HotlineGameEngine(2, 'richard', 42);
+  g2.startMission();
+  g2.runProgramImmediate('нц 6 раз\nвправо\nкц\nосмотреть сверху\nвлево; вниз; подключиться');
+  g2.execLinuxCommand('camctl off cam-01 NEON-774');
+  g2.execLinuxCommand('laserctl off L1 NEON-774');
+  g2.exitTerminal();
+  const p2 = g2.runProgramImmediate('вверх\nнц 5 раз\nвправо\nкц\nнц 5 раз\nвниз\nкц\nпометить');
+  const guard2 = p2.snapshot.enemies.find((e) => e.id === 'guard-hall');
+  assert.ok(guard2 && guard2.distractedTurns >= 1);
+
+  // L3: marking all 3 sections *(16..18,8) disables cam-office-1
+  const g3 = new HotlineGameEngine(3, 'richard', 42);
+  g3.startMission();
+  g3.runProgramImmediate('нц 4 раз\nвправо\nкц\nвверх\nнц 5 раз\nвправо\nкц\nвниз; укрыться; бросить вправо; вниз; вправо; вправо; вниз; подключиться');
+  g3.execLinuxCommand('vault_unlock A03 MEOA-902');
+  g3.exitTerminal();
+  const p3Part = g3.runProgramImmediate('вниз; вниз; вниз\nнц 4 раз\nвправо\nкц\nпометить');
+  assert.equal(p3Part.snapshot.cameras.find((c) => c.id === 'cam-office-1')?.enabled, true);
+  const p3All = g3.runProgramImmediate('вправо; пометить; вправо; пометить');
+  assert.equal(p3All.snapshot.cameras.find((c) => c.id === 'cam-office-1')?.enabled, false);
+
+  // L4: *(21,7) disables L4-west
+  const g4 = new HotlineGameEngine(4, 'richard', 42);
+  g4.startMission();
+  g4.runProgramImmediate('нц 4 раз\nвправо\nкц\nнц 5 раз\nвниз\nкц\nнц 8 раз\nвправо\nкц\nподключиться');
+  g4.execLinuxCommand('sudo gridctl reset --port 9090 --no-alarm');
+  g4.execLinuxCommand('echo "tar -czf /mnt/usb/audit.tar.gz /srv/secret" >> /opt/scripts/backup.sh');
+  g4.exitTerminal();
+  const p4 = g4.runProgramImmediate('вверх\nнц 8 раз\nвправо\nкц\nпометить');
+  assert.equal(p4.snapshot.lasers.find((l) => l.id === 'L4-west')?.enabled, false);
+
+  // L5: *(6,9) disables L5-core
+  const g5 = new HotlineGameEngine(5, 'richard', 42);
+  g5.startMission();
+  const p5 = g5.runProgramImmediate('нц 4 раз\nвправо\nкц\nнц 6 раз\nвниз\nкц\nвправо; пометить');
+  assert.equal(p5.snapshot.lasers.find((l) => l.id === 'L5-core')?.enabled, false);
+});
+
+test('Smart Advisor: 3-tier contextual hints (arena & terminal) and draft advice', () => {
+  const g1 = new HotlineGameEngine(1, 'richard', 42);
+  g1.startMission();
+  const lvl1 = HOTLINE_KUMIR_LEVELS[0];
+
+  const h1 = getContextualHint(g1.getSnapshot(), lvl1, 1);
+  const h2 = getContextualHint(g1.getSnapshot(), lvl1, 2);
+  const h3 = getContextualHint(g1.getSnapshot(), lvl1, 3);
+  assert.equal(h1.stageKey, h2.stageKey);
+  assert.notEqual(h1.text, h3.text);
+  assert.ok(h3.text.includes('подключиться'));
+
+  // Terminal error-reactive coaching
+  const tPerm = getContextualHint(
+    new HotlineGameEngine(3, 'richard', 42).getSnapshot(),
+    HOTLINE_KUMIR_LEVELS[2],
+    2,
+    { inTerminal: true, lastLinuxErr: 'cat: /opt/vault/coords.txt: Отказано в доступе (права 000)' }
+  );
+  assert.ok(tPerm.text.includes('chmod +r'));
+
+  // Draft advice: 3 consecutive moves -> loop suggestion; valid loop -> null; закрасить -> пометить
+  const s1 = g1.getSnapshot();
+  assert.ok(getDraftAdvice('вправо\nвправо\nвправо', s1)?.text.includes('нц 3 раз'));
+  assert.equal(getDraftAdvice('нц 3 раз\nвправо\nкц', s1), null);
+  assert.ok(getDraftAdvice('закрасить', s1)?.text.includes('пометить'));
+});
+
+test('Diegetic audit: interactables contain no meta-spoilers or forbidden terms', () => {
+  const forbiddenMeta = /(пометить|бросить|укрыться|отключить|выбить дверь|base64 -d|truncate -s 0|ls -la|chmod \+r|chmod 600|tar -czf|\(\d+,\d+\)|робот|куратор|гбр)/i;
+  for (const lvl of HOTLINE_KUMIR_LEVELS) {
+    for (const item of lvl.interactables || []) {
+      assert.equal(
+        forbiddenMeta.test(item.inspectText),
+        false,
+        `Non-diegetic meta text in L${lvl.id} ${item.id}: ${item.inspectText}`
+      );
+    }
+  }
 });

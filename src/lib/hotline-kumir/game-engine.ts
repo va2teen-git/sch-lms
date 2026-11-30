@@ -29,6 +29,7 @@ import type {
   PlayerState,
   ProgramNode,
   RankGrade,
+  RelayEffectSpec,
   SensorDirection,
   SensorKind,
   StepResult,
@@ -107,6 +108,7 @@ export class HotlineGameEngine {
   private readonly enemies: EnemyState[];
   private readonly interactables: InteractableState[];
   private lastInspectMessage: string | null = null;
+  private lastRelayMessage: string | null = null;
   private readonly collectedIntel: Array<{ id: string; name: string; text: string; code?: string; category?: InteractableCategory }> = [];
 
   private usedLoops = false;
@@ -136,7 +138,11 @@ export class HotlineGameEngine {
     this.mask = mask;
     this.seed = seed;
     this.prng = createSeededPrng(seed + levelId * 97);
-    this.linux = new LinuxHackEngine(this.levelDef.linuxConfig);
+    this.linux = new LinuxHackEngine(this.levelDef.linuxConfig, () => ({
+      cameras: this.cameras.map((c) => ({ id: c.id, enabled: c.enabled })),
+      lasers: this.lasers.map((l) => ({ id: l.id, enabled: l.enabled })),
+      doors: this.doors.map((d) => ({ id: d.id, open: d.open })),
+    }));
 
     // Parse map
     this.height = this.levelDef.asciiMap.length;
@@ -351,6 +357,58 @@ export class HotlineGameEngine {
       return anyNeutralized && !gbrBlockingExit;
     }
     return true;
+  }
+
+  private applyRelayEffect(spec: RelayEffectSpec, events: WorldEvent[]): void {
+    if (spec.disableCameraId) {
+      for (const cam of this.cameras) {
+        if (cam.id === spec.disableCameraId && cam.enabled) {
+          cam.enabled = false;
+          cam.disabledTurns = 999;
+          events.push({ type: 'CAMERA_DISABLED', x: cam.x, y: cam.y, moodAfter: this.getAudioMood() });
+        }
+      }
+    }
+    if (spec.disableLaserId) {
+      for (const laser of this.lasers) {
+        if (laser.id === spec.disableLaserId && laser.enabled) {
+          laser.enabled = false;
+          laser.disabledTurns = 999;
+          events.push({
+            type: 'LASER_DISABLED',
+            x: laser.cells[0]?.x,
+            y: laser.cells[0]?.y,
+            moodAfter: this.getAudioMood(),
+          });
+        }
+      }
+    }
+    if (spec.unlockDoorId) {
+      for (const door of this.doors) {
+        if (door.id === spec.unlockDoorId && !door.open) {
+          door.open = true;
+          events.push({ type: 'DOOR_OPENED', x: door.x, y: door.y, moodAfter: this.getAudioMood() });
+        }
+      }
+    }
+    if (spec.reduceNoise && spec.reduceNoise > 0) {
+      this.idsNoise = Math.max(0, this.idsNoise - spec.reduceNoise);
+    }
+    if (spec.distractPatrolId) {
+      for (const enemy of this.enemies) {
+        if (enemy.id === spec.distractPatrolId && enemy.status === 'active') {
+          enemy.distractedTurns = Math.max(enemy.distractedTurns, 2);
+        }
+      }
+    }
+    this.lastRelayMessage = spec.message;
+  }
+
+  private areAllRequiredRelaysPainted(): boolean {
+    for (const k of this.requiredPaintKeys) {
+      if (!this.paintedSet.has(k)) return false;
+    }
+    return this.requiredPaintKeys.size > 0;
   }
 
   private inBounds(x: number, y: number): boolean {
@@ -1445,12 +1503,32 @@ export class HotlineGameEngine {
       }
 
       case 'PAINT': {
-        this.paintedSet.add(`${this.player.x},${this.player.y}`);
+        const key = `${this.player.x},${this.player.y}`;
+        const wasNew = !this.paintedSet.has(key);
+        this.paintedSet.add(key);
+        let relayMsg: string | undefined;
+        if (wasNew && this.requiredPaintKeys.has(key)) {
+          const singleSpec = this.levelDef.relayEffects?.find(
+            (r) =>
+              (r.x === undefined || r.x === this.player.x) &&
+              (r.y === undefined || r.y === this.player.y)
+          );
+          if (singleSpec) {
+            this.applyRelayEffect(singleSpec, events);
+            relayMsg = singleSpec.message;
+          }
+          if (this.levelDef.allRelaysEffect && this.areAllRequiredRelaysPainted()) {
+            this.applyRelayEffect(this.levelDef.allRelaysEffect, events);
+            relayMsg = this.levelDef.allRelaysEffect.message;
+          }
+          this.refreshTelegraphs();
+        }
         events.push({
           type: 'TILE_PAINTED',
           line: req.line,
           x: this.player.x,
           y: this.player.y,
+          label: relayMsg,
           moodAfter: this.getAudioMood(),
         });
         break;
@@ -1802,6 +1880,12 @@ export class HotlineGameEngine {
       levelTitle: this.levelDef.title,
       missionSummary: this.levelDef.missionSummary || this.levelDef.briefingText,
       briefingText: this.levelDef.briefingText,
+      relayLabel: this.levelDef.relayLabel,
+      relayPurpose: this.levelDef.relayPurpose,
+      exitLabel: this.levelDef.exitLabel,
+      terminalTaskLabel: this.levelDef.terminalTaskLabel,
+      lastRelayMessage: this.lastRelayMessage,
+      missingLinuxFlags: this.linux.getMissingFlags(),
       theme: this.levelDef.theme,
       mask: this.mask,
       phase: this.phase,
