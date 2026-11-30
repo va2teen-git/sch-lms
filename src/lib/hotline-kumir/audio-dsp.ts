@@ -13,7 +13,7 @@ export type SfxCue =
   | 'error'
   | 'cassette';
 
-const MASTER_UNMUTED_GAIN = 0.38;
+const MASTER_UNMUTED_GAIN = 0.4;
 
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
@@ -50,6 +50,8 @@ export class HotlineAudioDsp {
 
   private noiseBuffer: AudioBuffer | null = null;
   private driveCurve: Float32Array<ArrayBuffer> | null = null;
+  private heavyDriveCurve: Float32Array<ArrayBuffer> | null = null;
+  private kickCurve: Float32Array<ArrayBuffer> | null = null;
 
   init(ctx: AudioContext, muted: boolean): void {
     this.ctx = ctx;
@@ -59,7 +61,7 @@ export class HotlineAudioDsp {
     this.masterGain.connect(ctx.destination);
 
     this.musicGain = ctx.createGain();
-    this.musicGain.gain.value = 0.78;
+    this.musicGain.gain.value = 0.84;
 
     this.sfxGain = ctx.createGain();
     this.sfxGain.gain.value = 0.85;
@@ -74,22 +76,22 @@ export class HotlineAudioDsp {
 
     this.moodFilter = ctx.createBiquadFilter();
     this.moodFilter.type = 'lowpass';
-    this.moodFilter.frequency.value = 18000;
-    this.moodFilter.Q.value = 0.9;
+    this.moodFilter.frequency.value = 16000;
+    this.moodFilter.Q.value = 1.0;
 
     this.sidechainGain = ctx.createGain();
     this.sidechainGain.gain.value = 1;
 
     this.tapeSaturator = ctx.createWaveShaper();
-    this.tapeSaturator.curve = this.createSoftClipCurve(1.8);
+    this.tapeSaturator.curve = this.createSoftClipCurve(2.9);
     this.tapeSaturator.oversample = '2x';
 
     this.compressor = ctx.createDynamicsCompressor();
-    this.compressor.threshold.value = -14;
-    this.compressor.knee.value = 18;
-    this.compressor.ratio.value = 3.5;
-    this.compressor.attack.value = 0.008;
-    this.compressor.release.value = 0.18;
+    this.compressor.threshold.value = -18;
+    this.compressor.knee.value = 14;
+    this.compressor.ratio.value = 4.5;
+    this.compressor.attack.value = 0.005;
+    this.compressor.release.value = 0.14;
 
     this.musicBus.connect(this.moodFilter);
     this.moodFilter.connect(this.sidechainGain);
@@ -100,6 +102,8 @@ export class HotlineAudioDsp {
 
     this.noiseBuffer = this.createNoiseBuffer(ctx);
     this.driveCurve = this.createSoftClipCurve(4.2);
+    this.heavyDriveCurve = this.createSoftClipCurve(6.8);
+    this.kickCurve = this.createSoftClipCurve(3.4);
 
     this.setupFxSends(ctx);
   }
@@ -107,29 +111,29 @@ export class HotlineAudioDsp {
   private setupFxSends(ctx: AudioContext): void {
     if (!this.moodFilter) return;
 
-    // 1. Stereo Hall/Plate Reverb (1.8s warm damped IR)
+    // 1. Dark Cavernous Warehouse Reverb (2.1s heavily damped IR)
     this.reverbSend = ctx.createGain();
     this.reverbSend.gain.value = 1;
     const hallConv = ctx.createConvolver();
-    hallConv.buffer = this.createHallImpulse(ctx, 1.8);
+    hallConv.buffer = this.createHallImpulse(ctx, 2.1);
     const reverbReturn = ctx.createGain();
-    reverbReturn.gain.value = 0.32;
+    reverbReturn.gain.value = 0.34;
     this.reverbSend.connect(hallConv);
     hallConv.connect(reverbReturn);
     reverbReturn.connect(this.moodFilter);
 
-    // 2. 80s Gated Snare Reverb (0.34s dense burst + steep tail gate)
+    // 2. Massive 80s Industrial Gated Snare Reverb (0.40s dense burst)
     this.gatedReverbSend = ctx.createGain();
     this.gatedReverbSend.gain.value = 1;
     const gatedConv = ctx.createConvolver();
-    gatedConv.buffer = this.createGatedImpulse(ctx, 0.34);
+    gatedConv.buffer = this.createGatedImpulse(ctx, 0.4);
     const gatedReturn = ctx.createGain();
-    gatedReturn.gain.value = 0.42;
+    gatedReturn.gain.value = 0.48;
     this.gatedReverbSend.connect(gatedConv);
     gatedConv.connect(gatedReturn);
     gatedReturn.connect(this.moodFilter);
 
-    // 3. Stereo Ping-Pong Delay (highpass 320Hz + lowpass 2600Hz in feedback)
+    // 3. Dark Stereo Ping-Pong Delay (highpass 320Hz + lowpass 2100Hz in feedback)
     this.delaySend = ctx.createGain();
     this.delaySend.gain.value = 1;
     this.delayLeft = ctx.createDelay(1.2);
@@ -139,18 +143,18 @@ export class HotlineAudioDsp {
 
     this.delayFeedbackL = ctx.createGain();
     this.delayFeedbackR = ctx.createGain();
-    this.delayFeedbackL.gain.value = 0.3;
-    this.delayFeedbackR.gain.value = 0.3;
+    this.delayFeedbackL.gain.value = 0.32;
+    this.delayFeedbackR.gain.value = 0.32;
 
     const fbHighpass = ctx.createBiquadFilter();
     fbHighpass.type = 'highpass';
     fbHighpass.frequency.value = 320;
     const fbLowpass = ctx.createBiquadFilter();
     fbLowpass.type = 'lowpass';
-    fbLowpass.frequency.value = 2600;
+    fbLowpass.frequency.value = 2100;
 
     const delayReturn = ctx.createGain();
-    delayReturn.gain.value = 0.26;
+    delayReturn.gain.value = 0.28;
 
     this.delaySend.connect(this.delayLeft);
     this.delayLeft.connect(this.delayFeedbackL);
@@ -163,8 +167,8 @@ export class HotlineAudioDsp {
     if (typeof ctx.createStereoPanner === 'function') {
       const panL = ctx.createStereoPanner();
       const panR = ctx.createStereoPanner();
-      panL.pan.value = -0.6;
-      panR.pan.value = 0.6;
+      panL.pan.value = -0.62;
+      panR.pan.value = 0.62;
       this.delayLeft.connect(panL);
       this.delayRight.connect(panR);
       panL.connect(delayReturn);
@@ -195,6 +199,9 @@ export class HotlineAudioDsp {
     this.delayFeedbackL = null;
     this.delayFeedbackR = null;
     this.noiseBuffer = null;
+    this.driveCurve = null;
+    this.heavyDriveCurve = null;
+    this.kickCurve = null;
   }
 
   setMasterMuted(muted: boolean): void {
@@ -230,7 +237,7 @@ export class HotlineAudioDsp {
     const now = this.ctx.currentTime;
     this.moodFilter.frequency.cancelScheduledValues(now);
     this.moodFilter.frequency.setValueAtTime(safeFreq(this.moodFilter.frequency.value), now);
-    this.moodFilter.frequency.exponentialRampToValueAtTime(140, now + 0.34);
+    this.moodFilter.frequency.exponentialRampToValueAtTime(120, now + 0.34);
   }
 
   private connectPanned(node: AudioNode, pan: number, dest: AudioNode): void {
@@ -254,47 +261,61 @@ export class HotlineAudioDsp {
   ): void {
     if (!this.ctx || !this.musicBus) return;
     const dur = Math.max(0.4, durationSec);
-    const voiceVol = safeVol(volume / Math.max(1, midis.length * 1.6));
+    const voiceVol = safeVol(volume / Math.max(1, midis.length * 1.45));
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.Q.value = 1.1;
+    filter.Q.value = 2.0;
     const baseCut = safeFreq(cutoffHz);
-    filter.frequency.setValueAtTime(safeFreq(baseCut * 0.7), when);
-    filter.frequency.linearRampToValueAtTime(safeFreq(baseCut * 1.25), when + Math.min(0.45, dur * 0.45));
-    filter.frequency.exponentialRampToValueAtTime(safeFreq(baseCut * 0.8), when + dur);
+    filter.frequency.setValueAtTime(safeFreq(baseCut * 0.55), when);
+    filter.frequency.linearRampToValueAtTime(safeFreq(baseCut * 1.15), when + Math.min(0.42, dur * 0.45));
+    filter.frequency.exponentialRampToValueAtTime(safeFreq(baseCut * 0.65), when + dur);
 
     const env = this.ctx.createGain();
     env.gain.setValueAtTime(0.0001, when);
-    env.gain.linearRampToValueAtTime(voiceVol, when + 0.18);
-    env.gain.setValueAtTime(voiceVol, Math.max(when + 0.2, when + dur - 0.35));
+    env.gain.linearRampToValueAtTime(voiceVol, when + 0.16);
+    env.gain.setValueAtTime(voiceVol, Math.max(when + 0.18, when + dur - 0.35));
     env.gain.exponentialRampToValueAtTime(0.0001, when + dur + 0.05);
 
     filter.connect(env);
     env.connect(this.musicBus);
     if (this.reverbSend) {
       const revSend = this.ctx.createGain();
-      revSend.gain.value = 0.42;
+      revSend.gain.value = 0.45;
       env.connect(revSend);
       revSend.connect(this.reverbSend);
+    }
+
+    // Sub-root dark Reese drone (-12 semitones below lowest chord tone)
+    if (midis.length > 0) {
+      const subOsc = this.ctx.createOscillator();
+      subOsc.type = 'sawtooth';
+      subOsc.frequency.setValueAtTime(safeFreq(midiToHz(midis[0] - 12)), when);
+      subOsc.detune.setValueAtTime(-detuneCents * 0.5, when);
+      const subGain = this.ctx.createGain();
+      subGain.gain.value = 0.45;
+      subOsc.connect(subGain);
+      subGain.connect(filter);
+      subOsc.start(when);
+      subOsc.stop(when + dur + 0.08);
     }
 
     const total = midis.length;
     for (let i = 0; i < total; i++) {
       const hz = safeFreq(midiToHz(midis[i]));
-      const spread = total > 1 ? ((i / (total - 1)) * 2 - 1) * 0.45 : 0;
+      const spread = total > 1 ? ((i / (total - 1)) * 2 - 1) * 0.5 : 0;
 
       const oscA = this.ctx.createOscillator();
       const oscB = this.ctx.createOscillator();
       oscA.type = 'sawtooth';
-      oscB.type = i === 0 ? 'triangle' : 'sawtooth';
+      oscB.type = 'sawtooth';
       oscA.frequency.setValueAtTime(hz, when);
       oscB.frequency.setValueAtTime(hz, when);
       oscA.detune.setValueAtTime(-detuneCents, when);
       oscB.detune.setValueAtTime(detuneCents, when);
 
-      this.connectPanned(oscA, spread - 0.15, filter);
-      this.connectPanned(oscB, spread + 0.15, filter);
+      this.connectPanned(oscA, spread - 0.18, filter);
+      this.connectPanned(oscB, spread + 0.18, filter);
 
       oscA.start(when);
       oscB.start(when);
@@ -322,47 +343,54 @@ export class HotlineAudioDsp {
     oscMain.frequency.setValueAtTime(hz, when);
 
     const oscSub = this.ctx.createOscillator();
-    oscSub.type = 'triangle';
+    oscSub.type = 'square';
     oscSub.frequency.setValueAtTime(safeFreq(hz * 0.5), when);
     const subGain = this.ctx.createGain();
-    subGain.gain.value = 0.55;
+    subGain.gain.value = 0.6;
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.Q.value = clamp(resonance, 0.7, 10);
+    filter.Q.value = clamp(resonance, 1.5, 10);
     const cut = safeFreq(cutoffHz);
-    filter.frequency.setValueAtTime(safeFreq(cut * 2.4), when);
-    filter.frequency.exponentialRampToValueAtTime(safeFreq(cut * 0.55), when + Math.min(0.09, dur * 0.8));
+    filter.frequency.setValueAtTime(safeFreq(cut * 2.6), when);
+    filter.frequency.exponentialRampToValueAtTime(safeFreq(cut * 0.45), when + Math.min(0.095, dur * 0.85));
 
     const env = this.ctx.createGain();
     env.gain.setValueAtTime(0.0001, when);
-    env.gain.linearRampToValueAtTime(vol, when + 0.008);
+    env.gain.linearRampToValueAtTime(vol, when + 0.006);
     env.gain.exponentialRampToValueAtTime(0.0001, when + dur);
 
-    oscMain.connect(filter);
+    // Pre-filter sum with detuned saw + square sub into overdrive waveshaper
+    const preSum = this.ctx.createGain();
+    preSum.gain.value = 1;
+    oscMain.connect(preSum);
     oscSub.connect(subGain);
-    subGain.connect(filter);
+    subGain.connect(preSum);
 
-    if (drive > 0.3 && this.driveCurve) {
+    if (drive >= 0.25) {
       const oscDet = this.ctx.createOscillator();
       oscDet.type = 'sawtooth';
       oscDet.frequency.setValueAtTime(hz, when);
-      oscDet.detune.setValueAtTime(6, when);
+      oscDet.detune.setValueAtTime(7, when);
       const detGain = this.ctx.createGain();
-      detGain.gain.value = 0.45;
+      detGain.gain.value = 0.55;
       oscDet.connect(detGain);
-      detGain.connect(filter);
+      detGain.connect(preSum);
       oscDet.start(when);
       oscDet.stop(when + dur + 0.03);
-
-      const shaper = this.ctx.createWaveShaper();
-      shaper.curve = this.driveCurve;
-      filter.connect(shaper);
-      shaper.connect(env);
-    } else {
-      filter.connect(env);
     }
 
+    const curve = drive >= 0.55 ? this.heavyDriveCurve : this.driveCurve;
+    if (curve) {
+      const shaper = this.ctx.createWaveShaper();
+      shaper.curve = curve;
+      preSum.connect(shaper);
+      shaper.connect(filter);
+    } else {
+      preSum.connect(filter);
+    }
+
+    filter.connect(env);
     env.connect(this.musicBus);
     oscMain.start(when);
     oscSub.start(when);
@@ -386,7 +414,7 @@ export class HotlineAudioDsp {
     const vol = safeVol(volume);
 
     const carrier = this.ctx.createOscillator();
-    carrier.type = 'triangle';
+    carrier.type = 'sawtooth';
     carrier.frequency.setValueAtTime(hz, when);
 
     const mod = this.ctx.createOscillator();
@@ -394,7 +422,7 @@ export class HotlineAudioDsp {
     mod.frequency.setValueAtTime(safeFreq(hz * fmRatio), when);
 
     const modGain = this.ctx.createGain();
-    const indexHz = Math.max(10, hz * fmIndex);
+    const indexHz = Math.max(12, hz * fmIndex);
     modGain.gain.setValueAtTime(indexHz, when);
     modGain.gain.exponentialRampToValueAtTime(0.01, when + Math.min(0.06, dur * 0.75));
     mod.connect(modGain);
@@ -402,12 +430,14 @@ export class HotlineAudioDsp {
 
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.frequency.setValueAtTime(safeFreq(cutoffHz), when);
-    filter.Q.value = 1.6;
+    filter.Q.value = 4.2;
+    const cut = safeFreq(cutoffHz);
+    filter.frequency.setValueAtTime(safeFreq(cut * 1.65), when);
+    filter.frequency.exponentialRampToValueAtTime(safeFreq(cut * 0.28), when + Math.min(0.11, dur * 0.85));
 
     const env = this.ctx.createGain();
     env.gain.setValueAtTime(0.0001, when);
-    env.gain.linearRampToValueAtTime(vol, when + 0.006);
+    env.gain.linearRampToValueAtTime(vol, when + 0.005);
     env.gain.exponentialRampToValueAtTime(0.0001, when + dur);
 
     carrier.connect(filter);
@@ -416,13 +446,13 @@ export class HotlineAudioDsp {
     this.connectPanned(env, pan, this.musicBus);
     if (this.delaySend) {
       const delTap = this.ctx.createGain();
-      delTap.gain.value = 0.28;
+      delTap.gain.value = 0.26;
       env.connect(delTap);
       delTap.connect(this.delaySend);
     }
     if (this.reverbSend) {
       const revTap = this.ctx.createGain();
-      revTap.gain.value = 0.16;
+      revTap.gain.value = 0.18;
       env.connect(revTap);
       revTap.connect(this.reverbSend);
     }
@@ -441,7 +471,8 @@ export class HotlineAudioDsp {
     wave: OscillatorType,
     cutoffHz: number,
     detuneCents: number,
-    pan: number
+    pan: number,
+    drive = 0.5
   ): void {
     if (!this.ctx || !this.musicBus) return;
     const dur = Math.max(0.1, durationSec);
@@ -450,12 +481,18 @@ export class HotlineAudioDsp {
 
     const osc1 = this.ctx.createOscillator();
     const osc2 = this.ctx.createOscillator();
+    const oscSub = this.ctx.createOscillator();
     osc1.type = wave;
     osc2.type = wave === 'square' ? 'sawtooth' : wave;
+    oscSub.type = 'sawtooth';
     osc1.frequency.setValueAtTime(hz, when);
     osc2.frequency.setValueAtTime(hz, when);
+    oscSub.frequency.setValueAtTime(safeFreq(hz * 0.5), when);
     osc1.detune.setValueAtTime(-detuneCents, when);
     osc2.detune.setValueAtTime(detuneCents, when);
+
+    const subGain = this.ctx.createGain();
+    subGain.gain.value = 0.38;
 
     // Subtle analog pitch vibrato
     const lfo = this.ctx.createOscillator();
@@ -463,38 +500,53 @@ export class HotlineAudioDsp {
     lfo.frequency.setValueAtTime(5.4, when);
     const lfoGain = this.ctx.createGain();
     lfoGain.gain.setValueAtTime(0.0001, when);
-    lfoGain.gain.linearRampToValueAtTime(6, when + Math.min(0.14, dur * 0.4));
+    lfoGain.gain.linearRampToValueAtTime(6.5, when + Math.min(0.14, dur * 0.4));
     lfo.connect(lfoGain);
     lfoGain.connect(osc1.detune);
     lfoGain.connect(osc2.detune);
 
+    const preSum = this.ctx.createGain();
+    preSum.gain.value = 1;
+    osc1.connect(preSum);
+    osc2.connect(preSum);
+    oscSub.connect(subGain);
+    subGain.connect(preSum);
+
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'lowpass';
-    filter.Q.value = 2.4;
+    filter.Q.value = 3.0;
     const cut = safeFreq(cutoffHz);
-    filter.frequency.setValueAtTime(safeFreq(cut * 1.45), when);
-    filter.frequency.exponentialRampToValueAtTime(safeFreq(cut * 0.72), when + Math.min(0.18, dur));
+    filter.frequency.setValueAtTime(safeFreq(cut * 1.55), when);
+    filter.frequency.exponentialRampToValueAtTime(safeFreq(cut * 0.62), when + Math.min(0.18, dur));
+
+    const curve = drive > 0.65 ? this.heavyDriveCurve : this.driveCurve;
+    if (curve) {
+      const shaper = this.ctx.createWaveShaper();
+      shaper.curve = curve;
+      preSum.connect(shaper);
+      shaper.connect(filter);
+    } else {
+      preSum.connect(filter);
+    }
 
     const env = this.ctx.createGain();
     env.gain.setValueAtTime(0.0001, when);
-    env.gain.linearRampToValueAtTime(vol, when + 0.018);
-    env.gain.setValueAtTime(vol * 0.85, Math.max(when + 0.025, when + dur - 0.06));
+    env.gain.linearRampToValueAtTime(vol, when + 0.015);
+    env.gain.setValueAtTime(vol * 0.88, Math.max(when + 0.025, when + dur - 0.06));
     env.gain.exponentialRampToValueAtTime(0.0001, when + dur + 0.04);
 
-    osc1.connect(filter);
-    osc2.connect(filter);
     filter.connect(env);
 
     this.connectPanned(env, pan, this.musicBus);
     if (this.delaySend) {
       const delTap = this.ctx.createGain();
-      delTap.gain.value = 0.35;
+      delTap.gain.value = 0.34;
       env.connect(delTap);
       delTap.connect(this.delaySend);
     }
     if (this.reverbSend) {
       const revTap = this.ctx.createGain();
-      revTap.gain.value = 0.28;
+      revTap.gain.value = 0.3;
       env.connect(revTap);
       revTap.connect(this.reverbSend);
     }
@@ -502,57 +554,65 @@ export class HotlineAudioDsp {
     lfo.start(when);
     osc1.start(when);
     osc2.start(when);
+    oscSub.start(when);
     lfo.stop(when + dur + 0.06);
     osc1.stop(when + dur + 0.06);
     osc2.stop(when + dur + 0.06);
+    oscSub.stop(when + dur + 0.06);
   }
 
   triggerKick(when: number, volume: number, sidechainDepth: number): void {
     if (!this.ctx || !this.tapeSaturator) return;
     const vol = safeVol(volume);
 
-    // Sub punch routed directly into tapeSaturator so kick bypasses sidechain ducking
     const osc = this.ctx.createOscillator();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(145, when);
-    osc.frequency.exponentialRampToValueAtTime(46, when + 0.065);
+    osc.frequency.setValueAtTime(175, when);
+    osc.frequency.exponentialRampToValueAtTime(38, when + 0.055);
 
     const env = this.ctx.createGain();
     env.gain.setValueAtTime(0.0001, when);
-    env.gain.linearRampToValueAtTime(vol, when + 0.005);
-    env.gain.exponentialRampToValueAtTime(0.0001, when + 0.19);
+    env.gain.linearRampToValueAtTime(vol, when + 0.004);
+    env.gain.exponentialRampToValueAtTime(0.0001, when + 0.22);
 
     osc.connect(env);
-    env.connect(this.tapeSaturator);
+    if (this.kickCurve) {
+      const kSat = this.ctx.createWaveShaper();
+      kSat.curve = this.kickCurve;
+      env.connect(kSat);
+      kSat.connect(this.tapeSaturator);
+    } else {
+      env.connect(this.tapeSaturator);
+    }
     osc.start(when);
-    osc.stop(when + 0.21);
+    osc.stop(when + 0.24);
 
-    // Crisp click transient
+    // Gritty mid-knock transient
     if (this.noiseBuffer) {
       const click = this.ctx.createBufferSource();
       click.buffer = this.noiseBuffer;
       const bp = this.ctx.createBiquadFilter();
       bp.type = 'bandpass';
-      bp.frequency.setValueAtTime(2100, when);
-      bp.Q.value = 1.8;
+      bp.frequency.setValueAtTime(1650, when);
+      bp.Q.value = 1.6;
       const clickGain = this.ctx.createGain();
-      clickGain.gain.setValueAtTime(safeVol(vol * 0.28), when);
-      clickGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.015);
+      clickGain.gain.setValueAtTime(safeVol(vol * 0.34), when);
+      clickGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.016);
       click.connect(bp);
       bp.connect(clickGain);
       clickGain.connect(this.tapeSaturator);
       click.start(when);
-      click.stop(when + 0.025);
+      click.stop(when + 0.028);
     }
 
-    // Real sidechain pump on music bus
+    // Deep industrial sidechain pump on music bus
     if (this.sidechainGain && sidechainDepth > 0.02) {
-      const minGain = clamp(1 - sidechainDepth, 0.25, 0.98);
+      const minGain = clamp(1 - sidechainDepth, 0.22, 0.98);
       const sc = this.sidechainGain.gain;
       sc.cancelScheduledValues(when);
       sc.setValueAtTime(1, when);
-      sc.linearRampToValueAtTime(minGain, when + 0.015);
-      sc.exponentialRampToValueAtTime(1, when + 0.155);
+      sc.linearRampToValueAtTime(minGain, when + 0.014);
+      sc.exponentialRampToValueAtTime(1, when + 0.165);
     }
   }
 
@@ -560,44 +620,60 @@ export class HotlineAudioDsp {
     if (!this.ctx || !this.musicBus) return;
     const vol = safeVol(volume);
 
-    const body = this.ctx.createOscillator();
-    body.type = 'triangle';
-    body.frequency.setValueAtTime(210, when);
-    body.frequency.exponentialRampToValueAtTime(125, when + 0.09);
+    const bodyTri = this.ctx.createOscillator();
+    bodyTri.type = 'triangle';
+    bodyTri.frequency.setValueAtTime(175, when);
+    bodyTri.frequency.exponentialRampToValueAtTime(92, when + 0.095);
+
+    const bodySaw = this.ctx.createOscillator();
+    bodySaw.type = 'sawtooth';
+    bodySaw.frequency.setValueAtTime(175, when);
+    bodySaw.frequency.exponentialRampToValueAtTime(92, when + 0.095);
 
     const bodyGain = this.ctx.createGain();
-    bodyGain.gain.setValueAtTime(safeVol(vol * 0.55), when);
-    bodyGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.11);
+    bodyGain.gain.setValueAtTime(safeVol(vol * 0.65), when);
+    bodyGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.12);
 
-    body.connect(bodyGain);
+    bodyTri.connect(bodyGain);
+    bodySaw.connect(bodyGain);
     bodyGain.connect(this.musicBus);
-    body.start(when);
-    body.stop(when + 0.13);
+    bodyTri.start(when);
+    bodySaw.start(when);
+    bodyTri.stop(when + 0.14);
+    bodySaw.stop(when + 0.14);
 
     if (this.noiseBuffer) {
       const noise = this.ctx.createBufferSource();
       noise.buffer = this.noiseBuffer;
+
+      const bp = this.ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.setValueAtTime(950, when);
+      bp.Q.value = 1.2;
+
       const hp = this.ctx.createBiquadFilter();
       hp.type = 'highpass';
-      hp.frequency.setValueAtTime(1400, when);
+      hp.frequency.setValueAtTime(2200, when);
 
       const nGain = this.ctx.createGain();
-      nGain.gain.setValueAtTime(safeVol(vol * 0.72), when);
-      nGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.14);
+      nGain.gain.setValueAtTime(safeVol(vol * 0.8), when);
+      nGain.gain.exponentialRampToValueAtTime(0.0001, when + 0.16);
 
+      noise.connect(bp);
       noise.connect(hp);
+      bp.connect(nGain);
       hp.connect(nGain);
       nGain.connect(this.musicBus);
 
       if (this.gatedReverbSend && gatedAmt > 0.01) {
         const gTap = this.ctx.createGain();
-        gTap.gain.value = clamp(gatedAmt, 0.05, 1.0);
+        gTap.gain.value = clamp(gatedAmt, 0.1, 1.0);
         nGain.connect(gTap);
         gTap.connect(this.gatedReverbSend);
       }
 
       noise.start(when);
-      noise.stop(when + 0.16);
+      noise.stop(when + 0.18);
     }
   }
 
@@ -612,7 +688,7 @@ export class HotlineAudioDsp {
 
     const hp = this.ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.setValueAtTime(7500, when);
+    hp.frequency.setValueAtTime(6800, when);
 
     if (this.noiseBuffer) {
       const n = this.ctx.createBufferSource();
@@ -622,12 +698,12 @@ export class HotlineAudioDsp {
       n.stop(when + dur + 0.02);
     }
 
-    // Metallic 808-style partials
-    const partials = [330, 517, 741, 1088];
+    // Gritty dark industrial metallic partials
+    const partials = [295, 463, 689, 1012];
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(9500, when);
-    bp.Q.value = 1.4;
+    bp.frequency.setValueAtTime(8200, when);
+    bp.Q.value = 1.6;
     const metalGain = this.ctx.createGain();
     metalGain.gain.value = 0.28;
     for (const freq of partials) {
@@ -647,32 +723,32 @@ export class HotlineAudioDsp {
 
   triggerTom(when: number, pitchIndex: 0 | 1 | 2, volume: number): void {
     if (!this.ctx || !this.musicBus) return;
-    const starts = [250, 185, 138];
-    const ends = [125, 92, 66];
+    const starts = [185, 138, 102];
+    const ends = [78, 58, 44];
     const pans = [-0.45, 0, 0.45];
     const vol = safeVol(volume);
 
     const osc = this.ctx.createOscillator();
     osc.type = 'triangle';
     osc.frequency.setValueAtTime(starts[pitchIndex], when);
-    osc.frequency.exponentialRampToValueAtTime(ends[pitchIndex], when + 0.14);
+    osc.frequency.exponentialRampToValueAtTime(ends[pitchIndex], when + 0.16);
 
     const env = this.ctx.createGain();
     env.gain.setValueAtTime(0.0001, when);
     env.gain.linearRampToValueAtTime(vol, when + 0.006);
-    env.gain.exponentialRampToValueAtTime(0.0001, when + 0.17);
+    env.gain.exponentialRampToValueAtTime(0.0001, when + 0.19);
 
     osc.connect(env);
     this.connectPanned(env, pans[pitchIndex], this.musicBus);
     if (this.gatedReverbSend) {
       const gTap = this.ctx.createGain();
-      gTap.gain.value = 0.5;
+      gTap.gain.value = 0.58;
       env.connect(gTap);
       gTap.connect(this.gatedReverbSend);
     }
 
     osc.start(when);
-    osc.stop(when + 0.19);
+    osc.stop(when + 0.21);
   }
 
   triggerCrash(when: number, volume: number): void {
@@ -683,24 +759,24 @@ export class HotlineAudioDsp {
 
     const hp = this.ctx.createBiquadFilter();
     hp.type = 'highpass';
-    hp.frequency.setValueAtTime(4200, when);
+    hp.frequency.setValueAtTime(3600, when);
 
     const env = this.ctx.createGain();
     env.gain.setValueAtTime(vol, when);
-    env.gain.exponentialRampToValueAtTime(0.0001, when + 0.95);
+    env.gain.exponentialRampToValueAtTime(0.0001, when + 0.98);
 
     src.connect(hp);
     hp.connect(env);
     this.connectPanned(env, -0.15, this.musicBus);
     if (this.reverbSend) {
       const revTap = this.ctx.createGain();
-      revTap.gain.value = 0.45;
+      revTap.gain.value = 0.48;
       env.connect(revTap);
       revTap.connect(this.reverbSend);
     }
 
     src.start(when);
-    src.stop(when + 0.98);
+    src.stop(when + 1.0);
   }
 
   playSfx(cue: SfxCue): void {
@@ -709,53 +785,54 @@ export class HotlineAudioDsp {
 
     switch (cue) {
       case 'step':
-        this.sfxTone(115, 62, 0.055, 'sine', 0.16, now);
-        this.sfxNoise(0.025, 'lowpass', 720, 0.08, now);
+        this.sfxTone(110, 58, 0.055, 'sine', 0.16, now);
+        this.sfxNoise(0.025, 'lowpass', 650, 0.08, now);
         break;
       case 'paint':
-        this.sfxTone(360, 920, 0.14, 'triangle', 0.2, now);
-        this.sfxTone(1046.5, 1318.5, 0.12, 'sine', 0.12, now + 0.04);
+        this.sfxTone(320, 860, 0.14, 'sawtooth', 0.16, now);
+        this.sfxTone(880, 1174.66, 0.12, 'triangle', 0.12, now + 0.04);
         break;
       case 'key':
-        this.sfxTone(1100, 680, 0.032, 'triangle', 0.09, now);
-        this.sfxNoise(0.018, 'highpass', 3200, 0.06, now);
+        this.sfxTone(980, 620, 0.032, 'triangle', 0.09, now);
+        this.sfxNoise(0.018, 'highpass', 3000, 0.06, now);
         break;
       case 'terminal_ok':
-        this.sfxTone(440, 440, 0.08, 'triangle', 0.17, now);
-        this.sfxTone(554.37, 554.37, 0.09, 'triangle', 0.18, now + 0.06);
-        this.sfxTone(659.25, 659.25, 0.16, 'sine', 0.2, now + 0.12);
+        this.sfxTone(293.66, 293.66, 0.08, 'triangle', 0.17, now);
+        this.sfxTone(440.0, 440.0, 0.09, 'triangle', 0.18, now + 0.06);
+        this.sfxTone(587.33, 587.33, 0.16, 'sine', 0.2, now + 0.12);
         break;
       case 'door_breach':
-        this.sfxTone(110, 34, 0.24, 'sawtooth', 0.38, now);
-        this.sfxNoise(0.22, 'bandpass', 680, 0.44, now);
+        this.sfxTone(95, 28, 0.26, 'sawtooth', 0.42, now);
+        this.sfxNoise(0.24, 'bandpass', 580, 0.46, now);
         break;
       case 'strike':
-        this.sfxTone(185, 52, 0.15, 'sawtooth', 0.34, now);
-        this.sfxNoise(0.12, 'bandpass', 1350, 0.34, now);
+        this.sfxTone(160, 42, 0.16, 'sawtooth', 0.38, now);
+        this.sfxNoise(0.13, 'bandpass', 1150, 0.36, now);
         break;
       case 'dash':
-        this.sfxNoise(0.12, 'bandpass', 1800, 0.22, now);
-        this.sfxTone(380, 840, 0.11, 'sine', 0.18, now);
+        this.sfxNoise(0.12, 'bandpass', 1650, 0.22, now);
+        this.sfxTone(320, 740, 0.11, 'sine', 0.18, now);
         break;
       case 'alarm':
-        // Syndicate low-brass warning double-pulse
-        this.sfxTone(310, 220, 0.18, 'sawtooth', 0.22, now);
-        this.sfxTone(260, 195, 0.2, 'sawtooth', 0.24, now + 0.19);
+        this.sfxTone(290, 195, 0.18, 'sawtooth', 0.24, now);
+        this.sfxTone(240, 175, 0.2, 'sawtooth', 0.26, now + 0.19);
         break;
       case 'victory': {
-        const notes = [261.63, 329.63, 392.0, 493.88, 587.33];
+        // Dark-neon minor-9th/power fanfare (A3 - E4 - A4 - B4 - C5 - E5)
+        const notes = [220.0, 329.63, 440.0, 493.88, 523.25, 659.25];
         notes.forEach((hz, idx) => {
-          this.sfxTone(hz, hz, idx === notes.length - 1 ? 0.42 : 0.16, 'triangle', 0.22, now + idx * 0.085);
+          this.sfxTone(hz, hz, idx === notes.length - 1 ? 0.46 : 0.16, 'sawtooth', 0.18, now + idx * 0.08);
+          this.sfxTone(hz * 0.5, hz * 0.5, idx === notes.length - 1 ? 0.46 : 0.16, 'triangle', 0.14, now + idx * 0.08);
         });
         break;
       }
       case 'error':
-        this.sfxTone(180, 88, 0.2, 'sawtooth', 0.24, now);
-        this.sfxTone(184, 91, 0.19, 'sawtooth', 0.14, now);
+        this.sfxTone(155, 72, 0.22, 'sawtooth', 0.26, now);
+        this.sfxTone(160, 76, 0.21, 'sawtooth', 0.16, now);
         break;
       case 'cassette':
-        this.sfxTone(420, 180, 0.055, 'triangle', 0.2, now);
-        this.sfxNoise(0.025, 'highpass', 2400, 0.18, now + 0.015);
+        this.sfxTone(380, 150, 0.055, 'triangle', 0.22, now);
+        this.sfxNoise(0.025, 'highpass', 2200, 0.18, now + 0.015);
         break;
     }
   }
@@ -842,8 +919,8 @@ export class HotlineAudioDsp {
         seed = (seed * 1664525 + 1013904223) >>> 0;
         const white = (seed / 0xffffffff) * 2 - 1;
         const t = i / length;
-        const env = Math.pow(1 - t, 2.6) * (i < ctx.sampleRate * 0.02 ? i / (ctx.sampleRate * 0.02) : 1);
-        lp = lp * 0.72 + white * 0.28;
+        const env = Math.pow(1 - t, 2.4) * (i < ctx.sampleRate * 0.02 ? i / (ctx.sampleRate * 0.02) : 1);
+        lp = lp * 0.84 + white * 0.16;
         data[i] = lp * env;
       }
     }
@@ -862,8 +939,8 @@ export class HotlineAudioDsp {
         seed = (seed * 1664525 + 1013904223) >>> 0;
         const white = (seed / 0xffffffff) * 2 - 1;
         const gateEnv = i >= gateStart ? Math.max(0, 1 - (i - gateStart) / Math.max(1, length - gateStart)) : 1;
-        lp = lp * 0.45 + white * 0.55;
-        data[i] = lp * gateEnv * 0.9;
+        lp = lp * 0.62 + white * 0.38;
+        data[i] = lp * gateEnv * 0.95;
       }
     }
     return buffer;
