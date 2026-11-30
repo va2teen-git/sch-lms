@@ -87,7 +87,10 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     await expect(page.locator('header #hk-level-badge')).toHaveCount(0);
     await expect(page.locator('#hk-mission-panel #hk-level-badge')).toBeVisible();
     await expect(page.locator('#hk-mission-panel #hk-level-badge')).toContainText('Ур.1/5');
-    await expect(page.locator('#hk-mission-desc')).toContainText('Неон-Секьюрити');
+    await expect(page.locator('#hk-mission-desc')).toContainText('Старший');
+    await expect(page.locator('#hk-mission-desc')).toContainText('Красный Синдикат');
+    const missionDescText = await page.locator('#hk-mission-desc').innerText();
+    expect(missionDescText).not.toMatch(/куратор|гбр/i);
     await expect(page.locator('#hk-mission-desc')).toContainText('ПК (T)');
     await expect(page.locator('#hk-mission-panel #hk-intel-box')).toHaveCount(0);
     await expect(page.locator('#hk-clues-panel #hk-intel-box')).toBeVisible();
@@ -146,6 +149,9 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     await expect(page.locator('#hk-help-content')).toContainText('1. Движение и тактика');
     await expect(page.locator('#hk-help-content')).toContainText('2. Объекты и интерьер');
     await expect(page.locator('#hk-help-content')).toContainText('4. Датчики (условия)');
+    await expect(page.locator('#hk-help-content')).toContainText('бригада в здании');
+    const helpModalText = await page.locator('#hk-help-content').innerText();
+    expect(helpModalText).not.toMatch(/куратор|гбр/i);
     await page.locator('#hk-help-close').click();
     await expect(page.locator('#hk-help-overlay')).toBeHidden();
     expect(await page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getState().turnIndex)).toBe(0);
@@ -411,7 +417,10 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
 
     const combatState = await page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getState());
     expect(combatState.phase).toBe('GBR_BREACH_COMBAT');
-    await expect(page.locator('#hk-phase-badge')).toContainText('БОЙ С ГБР');
+    await expect(page.locator('#hk-phase-badge')).toContainText('БОЙ С БРИГАДОЙ');
+    await expect(page.locator('#hk-gbr-tracker')).toContainText('БРИГАДА');
+    const trackerText = await page.locator('#hk-gbr-tracker').innerText();
+    expect(trackerText).not.toMatch(/гбр/i);
 
     const killIfNear = 'если рядом враг то\n  оглушить\n  обезвредить\nвсе';
     await enterEditorRun(

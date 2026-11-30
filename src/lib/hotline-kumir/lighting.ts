@@ -230,7 +230,7 @@ export function renderAdditiveGlows(
   }
   ctx.restore();
 
-  // GBR van directional headlights & siren glow wash
+  // Syndicate combat van directional warm amber headlights & crimson/amber strobe wash
   if (snap.alarmTriggered || snap.gbrSpawned) {
     const vx = gbrVanWorldPos ? gbrVanWorldPos.x : snap.scene.gbrVanPos.x * tilePx;
     const vy = gbrVanWorldPos ? gbrVanWorldPos.y : snap.scene.gbrVanPos.y * tilePx;
@@ -241,8 +241,8 @@ export function renderAdditiveGlows(
     ctx.rotate(vAng);
     for (const side of [-9, 9]) {
       const beamGrad = ctx.createLinearGradient(22, side, 148, side);
-      beamGrad.addColorStop(0, 'rgba(224, 242, 254, 0.34)');
-      beamGrad.addColorStop(1, 'rgba(224, 242, 254, 0)');
+      beamGrad.addColorStop(0, 'rgba(254, 240, 138, 0.36)');
+      beamGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
       ctx.fillStyle = beamGrad;
       ctx.beginPath();
       ctx.moveTo(22, side - 3);
@@ -257,7 +257,7 @@ export function renderAdditiveGlows(
     const redFirst = Math.floor(sirenPhase) % 2 === 0;
     const r = tilePx * 3.8;
     const g1 = ctx.createRadialGradient(vx, vy, 4, vx, vy, r);
-    g1.addColorStop(0, redFirst ? 'rgba(255, 30, 66, 0.42)' : 'rgba(0, 168, 255, 0.42)');
+    g1.addColorStop(0, redFirst ? 'rgba(255, 30, 66, 0.36)' : 'rgba(245, 158, 11, 0.28)');
     g1.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = g1;
     ctx.beginPath();

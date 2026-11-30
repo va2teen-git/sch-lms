@@ -1019,7 +1019,7 @@ class KumirParser {
     }
 
     if (
-      t.norm === 'гбр' &&
+      (t.norm === 'бригада' || t.norm === 'бойцы' || t.norm === 'подмога' || t.norm === 'гбр') &&
       this.peek(1).kind === 'WORD' &&
       this.peek(1).norm === 'в' &&
       this.peek(2).kind === 'WORD' &&

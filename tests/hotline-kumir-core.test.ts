@@ -412,6 +412,8 @@ test('Multi-route variants: EMP flank, assault breach shortcuts (ESCAPE), and Be
   assert.equal(combatSnap.audioMood, 'COMBAT');
   const gbrEnemy = combatSnap.enemies.find((e) => e.isGbr);
   assert.ok(gbrEnemy && gbrEnemy.telegraphNext !== null);
+  const sensorCheck = g1.prepareProgramTurn('если бригада в здании то ждать все');
+  assert.equal(sensorCheck.ok, true);
 
   const killIfNear = 'если рядом враг то\n  оглушить\n  обезвредить\nвсе';
   g1.runProgramImmediate(

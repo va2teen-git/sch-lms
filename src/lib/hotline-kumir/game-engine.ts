@@ -643,7 +643,7 @@ export class HotlineGameEngine {
       type: 'GBR_ARRIVED',
       x: this.gbrSpawnPos.x,
       y: this.gbrSpawnPos.y,
-      label: `ГБР вошёл в здание (${this.levelDef.gbrSquad.length} чел.)`,
+      label: `Бригада синдиката вошла в здание (${this.levelDef.gbrSquad.length} чел.)`,
       moodAfter: this.getAudioMood(),
     });
     this.refreshTelegraphs();
@@ -849,7 +849,7 @@ export class HotlineGameEngine {
         type: 'PLAYER_KO',
         x: this.player.x,
         y: this.player.y,
-        label: 'Боец ГБР перехватил агента',
+        label: 'Боец бригады синдиката перехватил агента',
         moodAfter: this.getAudioMood(),
       });
     } else {

@@ -113,7 +113,7 @@ test.describe('Unified CyberTerminal Visual & UX Verification', () => {
     await expect(helpModal).toContainText('РУКОВОДСТВО ПО ТЕРМИНАЛУ LINUX');
     await expect(helpModal.locator('[data-ct-help-section="text"]')).toHaveClass(/ct-help-section--highlight/);
     const helpText = await helpModal.innerText();
-    expect(helpText).not.toMatch(/Кибер-Boy|КуМир|ГБР|IDS/i);
+    expect(helpText).not.toMatch(/Кибер-Boy|КуМир|ГБР|Бригада|IDS/i);
 
     // First Esc closes only the manual, keeping the terminal modal open
     await page.keyboard.press('Escape');

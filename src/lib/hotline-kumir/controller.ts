@@ -60,7 +60,7 @@ const MASK_INFO: Record<MaskId, { name: string; perk: string }> = {
   richard: { name: 'Петух «Ричард»', perk: 'Эталонный баланс и чёткий маршрут' },
   rasmus: { name: 'Сова «Расмус»', perk: 'Прогноз зоны камер и шагов на +1 такт' },
   tony: { name: 'Волк «Тони»', perk: '+1 такт оглушения и быстрый рывок (1 ход)' },
-  sprint: { name: 'Лис «Спринт»', perk: '+1 ход / +15 с к ETA ГБР и лимит IDS 4' },
+  sprint: { name: 'Лис «Спринт»', perk: '+1 ход / +15 с до приезда бригады и лимит IDS 4' },
 };
 
 export function initHotlineKumirController(
@@ -384,10 +384,10 @@ export function initHotlineKumirController(
       const activeCams = snap.cameras.filter((c) => c.enabled).length;
       const activeLasers = snap.lasers.filter((l) => l.enabled).length;
       const etaLabel = snap.gbrSpawned
-        ? 'ГБР В ЗДАНИИ!'
+        ? 'БРИГАДА В ЗДАНИИ!'
         : snap.alarmTriggered
-          ? `ГБР ETA: ${snap.gbrEtaTurns} ход.`
-          : 'ГБР: ОЖИДАНИЕ';
+          ? `БРИГАДА ETA: ${snap.gbrEtaTurns} ход.`
+          : 'БРИГАДА: НА БАЗЕ';
       termHeaderStatus.textContent = `КАМЕРЫ: ${activeCams} | ЛАЗЕРЫ: ${activeLasers} | IDS ШУМ: ${snap.idsNoise}/${snap.idsMaxNoise} | ${etaLabel}`;
     }
   };
@@ -429,12 +429,12 @@ export function initHotlineKumirController(
     resultOverlay.classList.add('flex');
 
     if (snap.phase === 'MISSION_KO') {
-      if (resultTitleEl) resultTitleEl.textContent = 'АГЕНТ ОГЛУШЁН ОЦЕПЛЕНИЕМ ГБР';
+      if (resultTitleEl) resultTitleEl.textContent = 'АГЕНТ ОГЛУШЁН БРИГАДОЙ СИНДИКАТА';
       if (resultGradeEl) resultGradeEl.textContent = 'KO';
       if (resultStyleEl) resultStyleEl.textContent = 'ПОРАЖЕНИЕ';
       if (resultStatsEl) {
         resultStatsEl.textContent =
-          'Наряд ГБР перехватил агента. Нажми [R] или «Повторить» для мгновенного перезапуска сцены!';
+          'Бойцы враждующего синдиката перехватили тебя. Нажми [R] или «Повторить» для мгновенного перезапуска сцены!';
       }
       if (btnNextLevel) btnNextLevel.classList.add('hidden');
       return;
@@ -512,9 +512,9 @@ export function initHotlineKumirController(
         BRIEFING: 'БРИФИНГ',
         STEALTH: 'СТЕЛС',
         TERMINAL_HACK: 'LINUX ВЗЛОМ',
-        ALERT_DISPATCH: 'ТРЕВОГА: ГБР ВЫЕХАЛ',
-        ESCAPE_RACE: 'ПОБЕГ ОТ ГБР',
-        GBR_BREACH_COMBAT: 'БОЙ С ГБР',
+        ALERT_DISPATCH: 'ТРЕВОГА: БРИГАДА В ПУТИ',
+        ESCAPE_RACE: 'УХОД ОТ БРИГАДЫ',
+        GBR_BREACH_COMBAT: 'БОЙ С БРИГАДОЙ',
         EXTRACTION: 'ЭВАКУАЦИЯ',
         MISSION_KO: 'НОКАУТ',
       };
@@ -531,8 +531,8 @@ export function initHotlineKumirController(
       if (snap.alarmTriggered || snap.gbrSpawned) {
         etaTrackerEl.classList.remove('hidden');
         etaTextEl.textContent = snap.gbrSpawned
-          ? 'ГБР ПРОРВАЛСЯ ЧЕРЕЗ ГЛАВНЫЙ ВХОД! УХОДИТЕ ЧЕРЕЗ ЛАЗ В ЗАБОРЕ (E)'
-          : `ГБР ПРИБУДЕТ ЧЕРЕЗ: ${snap.gbrEtaTurns} ХОД. (${snap.gbrEtaSec} С)`;
+          ? 'БРИГАДА СИНДИКАТА ПРОРВАЛАСЬ ЧЕРЕЗ ГЛАВНЫЙ ВХОД! УХОДИ ЧЕРЕЗ ЛАЗ (E)'
+          : `БРИГАДА СИНДИКАТА ПРИБУДЕТ ЧЕРЕЗ: ${snap.gbrEtaTurns} ХОД. (${snap.gbrEtaSec} С)`;
         const progressIdx = snap.gbrSpawned
           ? 4
           : Math.min(3, Math.max(0, Math.floor(((snap.gbrEtaMaxTurns - snap.gbrEtaTurns) / Math.max(1, snap.gbrEtaMaxTurns)) * 4)));
@@ -718,7 +718,7 @@ export function initHotlineKumirController(
       briefingOverlay.classList.remove('hidden');
       briefingOverlay.classList.add('flex');
       if (briefingTitleEl) briefingTitleEl.textContent = `УРОВЕНЬ ${lvlDef.id}: ${lvlDef.title.toUpperCase()}`;
-      if (briefingTimeEl) briefingTimeEl.textContent = `АВТООТВЕТЧИК // ${lvlDef.briefingTime}`;
+      if (briefingTimeEl) briefingTimeEl.textContent = `СТАРШИЙ // АВТООТВЕТЧИК ${lvlDef.briefingTime}`;
       if (briefingTextEl) briefingTextEl.textContent = lvlDef.briefingText;
       if (briefingCurriculumEl) briefingCurriculumEl.textContent = lvlDef.curriculumRef;
       maskButtons.forEach((b) => {
