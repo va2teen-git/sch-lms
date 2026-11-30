@@ -1,6 +1,12 @@
 import { HOTLINE_KUMIR_LEVELS, getHotlineLevel } from '../../data/hotline-kumir-levels.ts';
 import { ATLAS_SPRITES } from './atlas-manifest.ts';
-import { KUMIR_LIMITS, compileKumir, executeKumirProgram } from './kumir-interpreter.ts';
+import {
+  KUMIR_LIMITS,
+  type KumirRuntimeMetrics,
+  compileKumir,
+  createEmptyRuntimeMetrics,
+  executeKumirProgram,
+} from './kumir-interpreter.ts';
 import { LinuxHackEngine } from './linux-hack-engine.ts';
 import { createSeededPrng } from './prng.ts';
 import type {
@@ -106,9 +112,24 @@ export class HotlineGameEngine {
   private usedLoops = false;
   private usedConditions = false;
   private usedSubprograms = false;
+  private effectiveRepeat = false;
+  private effectiveWhile = false;
+  private effectiveCondition = false;
+  private effectiveNestedLoopCondition = false;
+  private effectiveSubprogram = false;
   private lastLocCount = 0;
+  private totalLocCount = 0;
+  private radioTransmissions = 0;
+  private loopEtaSavesUsed = 0;
+  private loopNoiseCleanUsed = false;
+  private lastAlgoPerkMessage: string | null = null;
 
   private activeProgramGen: Generator<StepResult, StepResult, void> | null = null;
+  private activeTurnMetrics: KumirRuntimeMetrics | null = null;
+  private activeTurnHasNonHelpAction = false;
+  private activeTurnMaxConsecutiveMove = 0;
+  private activeTurnLoc = 0;
+  private activeTurnFinalized = false;
 
   constructor(levelId: number, mask: MaskId = 'richard', seed = 1337) {
     this.levelDef = getHotlineLevel(levelId);
@@ -888,6 +909,103 @@ export class HotlineGameEngine {
     }
   }
 
+  private isAlgoContractCompleted(): boolean {
+    switch (this.levelDef.algoContract.kind) {
+      case 'REPEAT_BONUS':
+        return this.effectiveRepeat || this.effectiveWhile;
+      case 'CONDITION':
+        return this.effectiveCondition;
+      case 'WHILE_LOOP':
+        return this.effectiveWhile;
+      case 'NESTED_LOOP_OR_IF':
+        return this.effectiveNestedLoopCondition;
+      case 'SUBPROGRAM_AND_LOGIC':
+        return this.effectiveSubprogram && (this.effectiveRepeat || this.effectiveWhile || this.effectiveCondition);
+    }
+  }
+
+  private syncMetricsFromTurn(): void {
+    const m = this.activeTurnMetrics;
+    if (!m) return;
+    if (m.effectiveRepeat) this.effectiveRepeat = true;
+    if (m.effectiveWhile) this.effectiveWhile = true;
+    if (m.effectiveCondition) this.effectiveCondition = true;
+    if (m.effectiveNestedLoopCondition) this.effectiveNestedLoopCondition = true;
+    if (m.effectiveSubprogram) this.effectiveSubprogram = true;
+    if (this.effectiveRepeat || this.effectiveWhile) this.usedLoops = true;
+    if (this.effectiveCondition) this.usedConditions = true;
+    if (this.effectiveSubprogram) this.usedSubprograms = true;
+  }
+
+  private addRadioIdsNoise(label: string, alarmReason: string, events: WorldEvent[]): void {
+    this.idsNoise = Math.min(this.idsMaxNoise, this.idsNoise + 1);
+    events.push({
+      type: 'RADIO_INTERCEPT',
+      x: this.player.x,
+      y: this.player.y,
+      label,
+      moodAfter: this.getAudioMood(),
+    });
+    if (this.idsNoise >= this.idsMaxNoise) {
+      this.triggerAlarm(alarmReason, events);
+    }
+  }
+
+  private finalizeProgramTurn(events: WorldEvent[], applyTurnEnd: boolean): boolean {
+    if (this.activeTurnFinalized) return false;
+    this.activeTurnFinalized = true;
+    this.syncMetricsFromTurn();
+    if (!this.activeTurnHasNonHelpAction) return false;
+
+    this.radioTransmissions++;
+    this.totalLocCount += this.activeTurnLoc;
+
+    if (this.levelDef.cleanRadioBudget !== null && this.radioTransmissions > this.levelDef.cleanRadioBudget) {
+      this.addRadioIdsNoise(
+        'Пеленг эфира: частые рапорты (+1 IDS) — объединяй шаги в циклы!',
+        'Пеленг частых радиорапортов',
+        events
+      );
+    }
+
+    if (this.levelDef.cleanRadioBudget !== null && this.activeTurnMaxConsecutiveMove >= 4) {
+      this.addRadioIdsNoise(
+        'Затянутый рапорт (4+ одинаковых шага подряд, +1 IDS) — сверни в «нц N раз»!',
+        'Перехват затянутого рапорта',
+        events
+      );
+    }
+
+    let skipEtaDecrement = false;
+    if (this.activeTurnMetrics && this.activeTurnMetrics.loopActionsCount >= 3) {
+      if (applyTurnEnd && this.alarmTriggered && !this.gbrSpawned && this.loopEtaSavesUsed < 2) {
+        skipEtaDecrement = true;
+        this.loopEtaSavesUsed++;
+        this.lastAlgoPerkMessage = 'Чёткий рапорт в цикле: бригада задержана (+1 ход к ETA)';
+        events.push({
+          type: 'ALGO_PERK',
+          x: this.player.x,
+          y: this.player.y,
+          label: this.lastAlgoPerkMessage,
+          moodAfter: this.getAudioMood(),
+        });
+      } else if (!this.alarmTriggered && this.idsNoise > 0 && !this.loopNoiseCleanUsed) {
+        this.idsNoise = Math.max(0, this.idsNoise - 1);
+        this.loopNoiseCleanUsed = true;
+        this.lastAlgoPerkMessage = 'Сжатый рапорт в цикле: радиошум IDS −1';
+        events.push({
+          type: 'ALGO_PERK',
+          x: this.player.x,
+          y: this.player.y,
+          label: this.lastAlgoPerkMessage,
+          moodAfter: this.getAudioMood(),
+        });
+      }
+    }
+
+    return skipEtaDecrement;
+  }
+
   private finalizeVictory(events: WorldEvent[]): void {
     this.phase = 'EXTRACTION';
     this.activeProgramGen = null;
@@ -911,16 +1029,22 @@ export class HotlineGameEngine {
 
     const baseClear = 1000;
     const timeBonus = Math.max(0, Math.min(350, (12 - this.turnIndex) * 35));
+    const locTotal = this.totalLocCount || this.lastLocCount;
+    const contractDone = this.isAlgoContractCompleted();
     let algoBonus = 0;
     if (this.usedLoops) algoBonus += 120;
     if (this.usedConditions) algoBonus += 120;
     if (this.usedSubprograms) algoBonus += 150;
-    if (this.lastLocCount > 0 && this.lastLocCount <= this.levelDef.parLoc) algoBonus += 100;
-    algoBonus = Math.min(400, algoBonus);
+    if (locTotal > 0 && locTotal <= this.levelDef.parLoc) algoBonus += 100;
+    if (contractDone) algoBonus += 120;
+    algoBonus = Math.min(480, algoBonus);
 
     const score = Math.max(400, baseClear + timeBonus + styleBonus + algoBonus - alarmPenalty);
-    const grade: RankGrade =
+    let grade: RankGrade =
       score >= 1900 ? 'S' : score >= 1500 ? 'A' : score >= 1100 ? 'B' : 'C';
+    if (grade === 'S' && this.levelDef.algoContract.requiredForRankS && !contractDone) {
+      grade = 'A';
+    }
 
     this.lastResult = {
       levelId: this.levelDef.id,
@@ -934,11 +1058,15 @@ export class HotlineGameEngine {
       styleBonus,
       algoBonus,
       alarmPenalty,
-      locCount: this.lastLocCount,
+      locCount: locTotal,
       parLoc: this.levelDef.parLoc,
       usedLoops: this.usedLoops,
       usedConditions: this.usedConditions,
       usedSubprograms: this.usedSubprograms,
+      algoContractCompleted: contractDone,
+      algoContractLabel: this.levelDef.algoContract.label,
+      radioTransmissions: this.radioTransmissions,
+      cleanRadioBudget: this.levelDef.cleanRadioBudget,
       linuxCommandsCount: this.linux.getCommandsCount(),
       turnsUsed: this.turnIndex,
       timeSpentSec: Math.max(1, this.turnIndex * 4),
@@ -953,11 +1081,11 @@ export class HotlineGameEngine {
     });
   }
 
-  private decrementTurnEtaAndTick(events: WorldEvent[]): void {
+  private decrementTurnEtaAndTick(events: WorldEvent[], skipEtaDecrement = false): void {
     if (this.player.dashCooldown > 0) {
       this.player.dashCooldown--;
     }
-    if (this.alarmTriggered && !this.gbrSpawned) {
+    if (!skipEtaDecrement && this.alarmTriggered && !this.gbrSpawned) {
       this.gbrEtaTurns--;
       this.gbrEtaSec = Math.max(0, Math.round((this.gbrEtaTurns / this.gbrEtaMaxTurns) * this.levelDef.gbrEtaSec));
       if (this.gbrEtaTurns <= 0) {
@@ -1056,12 +1184,18 @@ export class HotlineGameEngine {
       return compiled;
     }
 
-    if (compiled.program.usedLoops) this.usedLoops = true;
-    if (compiled.program.usedConditions) this.usedConditions = true;
-    if (compiled.program.usedSubprograms) this.usedSubprograms = true;
     this.lastLocCount = compiled.program.locCount;
+    this.activeTurnLoc = compiled.program.locCount;
+    this.activeTurnMaxConsecutiveMove = compiled.program.maxConsecutiveSameMove;
+    this.activeTurnHasNonHelpAction = false;
+    this.activeTurnFinalized = false;
+    this.activeTurnMetrics = createEmptyRuntimeMetrics();
 
-    this.activeProgramGen = executeKumirProgram(compiled.program, this.createSensorReader());
+    this.activeProgramGen = executeKumirProgram(
+      compiled.program,
+      this.createSensorReader(),
+      this.activeTurnMetrics
+    );
     return compiled;
   }
 
@@ -1102,8 +1236,9 @@ export class HotlineGameEngine {
         this.activeLine = null;
       }
       this.activeProgramGen = null;
+      const skipEta = this.finalizeProgramTurn(events, true);
       this.turnIndex++;
-      this.decrementTurnEtaAndTick(events);
+      this.decrementTurnEtaAndTick(events, skipEta);
       return {
         done: true,
         openedTerminal: false,
@@ -1123,6 +1258,9 @@ export class HotlineGameEngine {
     this.totalStepsSession++;
     this.activeLine = yielded.line;
     const req = yielded.request;
+    if (req.action !== 'HELP') {
+      this.activeTurnHasNonHelpAction = true;
+    }
     let openedTerminal = false;
 
     const failTurn = (code: KumirError['code'], msg: string, crashWall = false) => {
@@ -1136,7 +1274,7 @@ export class HotlineGameEngine {
       this.lastError = err;
       this.activeProgramGen = null;
       if (crashWall) {
-        this.idsNoise++;
+        this.idsNoise = Math.min(this.idsMaxNoise, this.idsNoise + 1);
         events.push({
           type: 'WALL_CRASH',
           line: req.line,
@@ -1149,6 +1287,7 @@ export class HotlineGameEngine {
           this.triggerAlarm('Громкое столкновение привлекло охрану', events);
         }
       }
+      this.finalizeProgramTurn(events, false);
       this.turnIndex++;
       this.decrementTurnEtaAndTick(events);
       return { done: true, openedTerminal: false, openedHelp: false, events, error: err, snapshot: this.getSnapshot() };
@@ -1222,7 +1361,7 @@ export class HotlineGameEngine {
         if (!this.isPassable(nx, ny)) {
           return failTurn(
             'E_RT_WALL_CRASH',
-            `Строка ${req.line}: Агент упёрся в стену или закрытую дверь. Используйте датчик «свободно» или «выбить дверь».`,
+            `Строка ${req.line}: боец упёрся в стену или закрытую дверь. Используй датчик «свободно» или «выбить дверь».`,
             true
           );
         }
@@ -1508,7 +1647,20 @@ export class HotlineGameEngine {
         }
         target.status = 'stunned';
         target.shielded = false;
-        target.stunTurns = this.mask === 'tony' ? 4 : 3;
+        let stunTurns = this.mask === 'tony' ? 4 : 3;
+        if (req.fromConditionBranch) {
+          stunTurns += 1;
+          this.lastAlgoPerkMessage = 'Тактическое «если»: оглушение усилено (+1 такт)';
+          events.push({
+            type: 'ALGO_PERK',
+            line: req.line,
+            x: target.x,
+            y: target.y,
+            label: this.lastAlgoPerkMessage,
+            moodAfter: this.getAudioMood(),
+          });
+        }
+        target.stunTurns = stunTurns;
         events.push({
           type: 'ENEMY_STUNNED',
           line: req.line,
@@ -1544,16 +1696,21 @@ export class HotlineGameEngine {
 
     // Check victory right after player's movement onto E!
     if (this.player.x === this.exitPos.x && this.player.y === this.exitPos.y && this.isExitUnlocked()) {
+      this.finalizeProgramTurn(events, false);
       this.finalizeVictory(events);
       return { done: true, openedTerminal: false, openedHelp: false, events, error: null, snapshot: this.getSnapshot() };
     }
 
     if (req.action !== 'HACK') {
       this.advanceWorldEntities(events);
+    } else if (openedTerminal) {
+      this.finalizeProgramTurn(events, false);
+      this.activeProgramGen = null;
     }
 
     // Check again in case mission KO happened
     if (this.phase === 'MISSION_KO') {
+      this.finalizeProgramTurn(events, false);
       this.activeProgramGen = null;
       return { done: true, openedTerminal, openedHelp: false, events, error: null, snapshot: this.getSnapshot() };
     }
@@ -1697,6 +1854,13 @@ export class HotlineGameEngine {
       scene: this.levelDef.scene,
       lastError: this.lastError ? { ...this.lastError } : null,
       lastResult: this.lastResult ? { ...this.lastResult } : null,
+      radioTransmissions: this.radioTransmissions,
+      cleanRadioBudget: this.levelDef.cleanRadioBudget,
+      algoContractLabel: this.levelDef.algoContract.label,
+      algoContractRequiredForS: this.levelDef.algoContract.requiredForRankS,
+      algoContractCompleted: this.isAlgoContractCompleted(),
+      lastAlgoPerkMessage: this.lastAlgoPerkMessage,
+      totalLocCount: this.totalLocCount,
     };
   }
 }

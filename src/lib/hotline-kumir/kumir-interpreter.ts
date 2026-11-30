@@ -61,6 +61,115 @@ function isDigit(ch: string): boolean {
   return ch >= '0' && ch <= '9';
 }
 
+const DIR_RU_LABEL: Record<Direction, string> = {
+  UP: 'вверх',
+  DOWN: 'вниз',
+  LEFT: 'влево',
+  RIGHT: 'вправо',
+};
+
+export interface KumirRuntimeMetrics {
+  effectiveRepeat: boolean;
+  effectiveWhile: boolean;
+  effectiveCondition: boolean;
+  effectiveNestedLoopCondition: boolean;
+  effectiveSubprogram: boolean;
+  loopActionsCount: number;
+}
+
+export function createEmptyRuntimeMetrics(): KumirRuntimeMetrics {
+  return {
+    effectiveRepeat: false,
+    effectiveWhile: false,
+    effectiveCondition: false,
+    effectiveNestedLoopCondition: false,
+    effectiveSubprogram: false,
+    loopActionsCount: 0,
+  };
+}
+
+const HEAD_EXECUTOR_WORDS = new Set(['боец', 'агент', 'рапорт', 'связь', 'робот']);
+
+export function analyzeKumirDraft(source: string): {
+  maxConsecutiveSameMove: number;
+  repeatedDirRu: string | null;
+  locCount: number;
+} {
+  const compiled = compileKumir(source);
+  if (compiled.ok) {
+    return {
+      maxConsecutiveSameMove: compiled.program.maxConsecutiveSameMove,
+      repeatedDirRu: compiled.program.repeatedMoveDir ? DIR_RU_LABEL[compiled.program.repeatedMoveDir] : null,
+      locCount: compiled.program.locCount,
+    };
+  }
+
+  const lexed = tokenizeKumir(source);
+  if (!lexed.ok) {
+    return { maxConsecutiveSameMove: 0, repeatedDirRu: null, locCount: 0 };
+  }
+
+  let bestCount = 0;
+  let bestDir: Direction | null = null;
+  let curCount = 0;
+  let curDir: Direction | null = null;
+  let inLoop = false;
+
+  // Split tokens by NEWLINE / SEMI
+  const stmts: Token[][] = [];
+  let current: Token[] = [];
+  for (const tok of lexed.tokens) {
+    if (tok.kind === 'EOF') break;
+    if (tok.kind === 'NEWLINE' || tok.kind === 'SEMI') {
+      if (current.length > 0) {
+        stmts.push(current);
+        current = [];
+      }
+    } else {
+      current.push(tok);
+    }
+  }
+  if (current.length > 0) stmts.push(current);
+
+  for (const parts of stmts) {
+    const first = parts[0];
+    if (first.kind === 'WORD' && first.norm === 'нц') {
+      inLoop = true;
+      curCount = 0;
+      curDir = null;
+      continue;
+    }
+    if (first.kind === 'WORD' && first.norm === 'кц') {
+      inLoop = false;
+      curCount = 0;
+      curDir = null;
+      continue;
+    }
+    if (!inLoop && parts.length === 1 && first.kind === 'WORD' && DIRECTION_MAP[first.norm]) {
+      const d = DIRECTION_MAP[first.norm];
+      if (d === curDir) {
+        curCount++;
+      } else {
+        curDir = d;
+        curCount = 1;
+      }
+      if (curCount > bestCount) {
+        bestCount = curCount;
+        bestDir = curDir;
+      }
+    } else {
+      curCount = 0;
+      curDir = null;
+    }
+  }
+
+  return {
+    maxConsecutiveSameMove: bestCount,
+    repeatedDirRu: bestDir ? DIR_RU_LABEL[bestDir] : null,
+    locCount: lexed.locCount,
+  };
+}
+
 export function tokenizeKumir(source: string): { ok: true; tokens: Token[]; locCount: number } | { ok: false; errors: KumirError[] } {
   if (source.length > KUMIR_LIMITS.MAX_SOURCE_LENGTH) {
     return {
@@ -296,12 +405,12 @@ class KumirParser {
       if (this.peek().kind === 'WORD' && this.peek().norm === 'использовать') {
         const useTok = this.advance();
         const modTok = this.peek();
-        if (modTok.kind !== 'WORD' || (modTok.norm !== 'робот' && modTok.norm !== 'агент')) {
+        if (modTok.kind !== 'WORD' || !HEAD_EXECUTOR_WORDS.has(modTok.norm)) {
           this.fail(
             'E_PARSE_UNEXPECTED_TOKEN',
             modTok.line,
             modTok.col,
-            `Строка ${useTok.line}: после «использовать» ожидалось «Робот» или «Агент».`
+            `Строка ${useTok.line}: после «использовать» ожидалось «Боец» или «Агент» (допускается «Робот»).`
           );
         }
         this.advance();
@@ -317,7 +426,7 @@ class KumirParser {
           'E_PARSE_UNEXPECTED_TOKEN',
           1,
           1,
-          'Строка 1: редактор пуст. Введите хотя бы одну команду для Агента (например: «вправо»).'
+          'Строка 1: бланк рапорта пуст. Запиши Старшему хотя бы одно действие (например: «вправо»).'
         );
       }
 
@@ -368,6 +477,7 @@ class KumirParser {
       }
 
       this.validateCalls(algorithms);
+      const staticStats = this.analyzeProgramAst(algorithms);
 
       return {
         ok: true,
@@ -379,11 +489,79 @@ class KumirParser {
           usedLoops: this.usedLoops,
           usedConditions: this.usedConditions,
           usedSubprograms: this.usedSubprograms,
+          usedRepeatLoop: staticStats.usedRepeatLoop,
+          usedWhileLoop: staticStats.usedWhileLoop,
+          usedNestedLoopCondition: staticStats.usedNestedLoopCondition,
+          maxConsecutiveSameMove: staticStats.maxConsecutiveSameMove,
+          repeatedMoveDir: staticStats.repeatedMoveDir,
         },
       };
     } catch {
       return { ok: false, errors: this.errors };
     }
+  }
+
+  private analyzeProgramAst(algorithms: Record<string, AlgDeclNode>): {
+    usedRepeatLoop: boolean;
+    usedWhileLoop: boolean;
+    usedNestedLoopCondition: boolean;
+    maxConsecutiveSameMove: number;
+    repeatedMoveDir?: Direction;
+  } {
+    let usedRepeatLoop = false;
+    let usedWhileLoop = false;
+    let usedNestedLoopCondition = false;
+    let maxConsecutiveSameMove = 0;
+    let repeatedMoveDir: Direction | undefined;
+
+    const walk = (stmts: StmtNode[], inLoop: boolean) => {
+      let streakDir: Direction | null = null;
+      let streakLen = 0;
+
+      for (const s of stmts) {
+        if (s.kind === 'ACTION' && s.action === 'MOVE' && s.dir) {
+          if (s.dir === streakDir) {
+            streakLen++;
+          } else {
+            streakDir = s.dir;
+            streakLen = 1;
+          }
+          if (streakLen > maxConsecutiveSameMove) {
+            maxConsecutiveSameMove = streakLen;
+            repeatedMoveDir = streakDir;
+          }
+        } else {
+          streakDir = null;
+          streakLen = 0;
+        }
+
+        if (s.kind === 'IF') {
+          if (inLoop) usedNestedLoopCondition = true;
+          walk(s.thenBranch, inLoop);
+          if (s.elseBranch) walk(s.elseBranch, inLoop);
+        } else if (s.kind === 'REPEAT') {
+          if (s.count >= 2 && s.body.length > 0) usedRepeatLoop = true;
+          if (inLoop && s.count >= 2 && s.body.length > 0) usedNestedLoopCondition = true;
+          walk(s.body, true);
+        } else if (s.kind === 'WHILE') {
+          if (s.body.length > 0) usedWhileLoop = true;
+          if (inLoop && s.body.length > 0) usedNestedLoopCondition = true;
+          walk(s.body, true);
+        }
+      }
+    };
+
+    for (const key of Object.keys(algorithms)) {
+      walk(algorithms[key].body, false);
+    }
+
+    return {
+      usedRepeatLoop,
+      usedWhileLoop,
+      usedNestedLoopCondition,
+      maxConsecutiveSameMove,
+      repeatedMoveDir,
+    };
   }
 
   private validateCalls(algorithms: Record<string, AlgDeclNode>): void {
@@ -487,7 +665,7 @@ class KumirParser {
         'E_PARSE_UNEXPECTED_TOKEN',
         t.line,
         t.col,
-        `Строка ${t.line}: ожидалась команда Робота, получено «${t.raw}».`
+        `Строка ${t.line}: неизвестное действие в рапорте, получено «${t.raw}».`
       );
     }
 
@@ -1063,7 +1241,8 @@ export function compileKumir(
 
 export function* executeKumirProgram(
   program: ProgramNode,
-  sensors: KumirSensorReader
+  sensors: KumirSensorReader,
+  metrics?: KumirRuntimeMetrics
 ): Generator<StepResult, StepResult, void> {
   let ticksUsed = 0;
   let vmOpsUsed = 0;
@@ -1111,7 +1290,13 @@ export function* executeKumirProgram(
     return node.negatePainted ? !res : res;
   };
 
-  function* runBlock(stmts: StmtNode[]): Generator<StepResult, StepResult | null, void> {
+  interface ExecCtx {
+    loopDepth: number;
+    inIf: boolean;
+    inSubprogram: boolean;
+  }
+
+  function* runBlock(stmts: StmtNode[], ctx: ExecCtx): Generator<StepResult, StepResult | null, void> {
     for (const stmt of stmts) {
       if (stmt.kind === 'ACTION') {
         if (stmt.action === 'HELP') {
@@ -1137,11 +1322,18 @@ export function* executeKumirProgram(
           };
         }
         ticksUsed++;
+        if (metrics) {
+          if (ctx.loopDepth > 0) metrics.loopActionsCount++;
+          if (ctx.inSubprogram) metrics.effectiveSubprogram = true;
+        }
         const request: KumirActionRequest = {
           action: stmt.action,
           dir: stmt.dir,
           topic: stmt.topic,
           line: stmt.span.startLine,
+          inLoop: ctx.loopDepth > 0,
+          fromConditionBranch: ctx.inIf,
+          inSubprogram: ctx.inSubprogram,
         };
         yield {
           status: 'YIELD_ACTION',
@@ -1155,19 +1347,29 @@ export function* executeKumirProgram(
       if (stmt.kind === 'IF') {
         const condVal = evalBool(stmt.cond);
         if (typeof condVal !== 'boolean') return condVal;
+        if (metrics && (stmt.thenBranch.length > 0 || (stmt.elseBranch?.length ?? 0) > 0)) {
+          metrics.effectiveCondition = true;
+          if (ctx.loopDepth > 0) metrics.effectiveNestedLoopCondition = true;
+        }
         const branch = condVal ? stmt.thenBranch : stmt.elseBranch;
         if (branch) {
-          const stop = yield* runBlock(branch);
+          const stop = yield* runBlock(branch, { ...ctx, inIf: true });
           if (stop) return stop;
         }
         continue;
       }
 
       if (stmt.kind === 'REPEAT') {
+        let executedIters = 0;
         for (let idx = 0; idx < stmt.count; idx++) {
           const err = bumpVmOp(stmt.span.startLine);
           if (err) return err;
-          const stop = yield* runBlock(stmt.body);
+          executedIters++;
+          if (metrics && stmt.body.length > 0 && executedIters >= 2) {
+            metrics.effectiveRepeat = true;
+            if (ctx.loopDepth > 0) metrics.effectiveNestedLoopCondition = true;
+          }
+          const stop = yield* runBlock(stmt.body, { ...ctx, loopDepth: ctx.loopDepth + 1 });
           if (stop) return stop;
         }
         continue;
@@ -1177,8 +1379,12 @@ export function* executeKumirProgram(
         while (true) {
           const condVal = evalBool(stmt.cond);
           if (typeof condVal !== 'boolean') return condVal;
+          if (metrics && stmt.body.length > 0) {
+            metrics.effectiveWhile = true;
+            if (ctx.loopDepth > 0) metrics.effectiveNestedLoopCondition = true;
+          }
           if (!condVal) break;
-          const stop = yield* runBlock(stmt.body);
+          const stop = yield* runBlock(stmt.body, { ...ctx, loopDepth: ctx.loopDepth + 1 });
           if (stop) return stop;
         }
         continue;
@@ -1215,7 +1421,7 @@ export function* executeKumirProgram(
           };
         }
         callStack.push(target.name);
-        const stop = yield* runBlock(target.body);
+        const stop = yield* runBlock(target.body, { ...ctx, inSubprogram: true });
         callStack.pop();
         if (stop) return stop;
       }
@@ -1225,7 +1431,7 @@ export function* executeKumirProgram(
 
   const entry = program.algorithms[normalizeWord(program.entryAlg)];
   callStack.push(entry.name);
-  const stop = yield* runBlock(entry.body);
+  const stop = yield* runBlock(entry.body, { loopDepth: 0, inIf: false, inSubprogram: false });
   callStack.pop();
 
   if (stop) return stop;

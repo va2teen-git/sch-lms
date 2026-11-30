@@ -3,6 +3,7 @@ import { HotlineAudioSynth } from './audio-synth.ts';
 import type { CameraMode } from './camera.ts';
 import { HotlineGameEngine } from './game-engine.ts';
 import { KUMIR_HELP_SECTIONS, resolveHelpSectionId } from './kumir-help.ts';
+import { analyzeKumirDraft } from './kumir-interpreter.ts';
 import { HotlineCanvasRenderer } from './renderer.ts';
 import { CyberTerminalView } from '../terminal/cyber-terminal-view.ts';
 import {
@@ -84,6 +85,8 @@ export function initHotlineKumirController(
   const codeEditor = root.querySelector<HTMLTextAreaElement>('#hk-code-editor');
   const gutterEl = root.querySelector<HTMLPreElement>('#hk-line-gutter');
   const errorBox = root.querySelector<HTMLDivElement>('#hk-error-box');
+  const algoAdvisorEl = root.querySelector<HTMLDivElement>('#hk-algo-advisor');
+  const radioBudgetEl = root.querySelector<HTMLElement>('#hk-radio-budget');
   const missionDescEl = root.querySelector<HTMLElement>('#hk-mission-desc');
   const missionObjectivesEl = root.querySelector<HTMLUListElement>('#hk-mission-objectives');
   const cluesCountEl = root.querySelector<HTMLElement>('#hk-clues-count');
@@ -429,7 +432,7 @@ export function initHotlineKumirController(
     resultOverlay.classList.add('flex');
 
     if (snap.phase === 'MISSION_KO') {
-      if (resultTitleEl) resultTitleEl.textContent = 'АГЕНТ ОГЛУШЁН БРИГАДОЙ СИНДИКАТА';
+      if (resultTitleEl) resultTitleEl.textContent = 'БОЕЦ ОГЛУШЁН БРИГАДОЙ СИНДИКАТА';
       if (resultGradeEl) resultGradeEl.textContent = 'KO';
       if (resultStyleEl) resultStyleEl.textContent = 'ПОРАЖЕНИЕ';
       if (resultStatsEl) {
@@ -453,9 +456,17 @@ export function initHotlineKumirController(
       resultStyleEl.textContent = styleMap[res.styleBadge];
     }
     if (resultStatsEl) {
+      const radioText =
+        res.cleanRadioBudget === null
+          ? `${res.radioTransmissions} (без лимита)`
+          : `${res.radioTransmissions}/${res.cleanRadioBudget}`;
+      const contractText = res.algoContractCompleted
+        ? '<span class="text-emerald-300 font-bold">ВЫПОЛНЕН ✓</span>'
+        : '<span class="text-amber-300">не выполнен (для ранга S требуется выполнить заказ)</span>';
       resultStatsEl.innerHTML = [
         `Счёт: <strong class="text-cyan-300">${res.score}</strong>`,
-        `Строк кода (LOC): <strong class="text-white">${res.locCount}</strong> (норма ≤ ${res.parLoc})`,
+        `Строк кода (LOC): <strong class="text-white">${res.locCount}</strong> (норма ≤ ${res.parLoc}) | Эфир: <strong class="text-white">${radioText}</strong>`,
+        `Заказ Старшего: ${contractText}`,
         `Команд Linux: <strong class="text-white">${res.linuxCommandsCount}</strong>`,
         `Циклы: ${res.usedLoops ? 'ДА' : 'нет'} | Ветвления: ${res.usedConditions ? 'ДА' : 'нет'} | Алг: ${res.usedSubprograms ? 'ДА' : 'нет'}`,
       ].join('<br/>');
@@ -495,6 +506,21 @@ export function initHotlineKumirController(
     if (maskLabelEl) maskLabelEl.textContent = MASK_INFO[snap.mask].name;
     if (hpBadgeEl) hpBadgeEl.textContent = `ЗДОРОВЬЕ: ${snap.player.hp}`;
     if (idsBadgeEl) idsBadgeEl.textContent = `IDS: ${snap.idsNoise}/${snap.idsMaxNoise}`;
+    if (radioBudgetEl) {
+      if (snap.cleanRadioBudget === null) {
+        radioBudgetEl.textContent = 'ЭФИР: ∞';
+        radioBudgetEl.className =
+          'px-1.5 py-0.5 text-[10px] font-bold bg-slate-950 border border-cyan-700 text-cyan-300 rounded-0 shrink-0';
+      } else {
+        radioBudgetEl.textContent = `ЭФИР: ${snap.radioTransmissions}/${snap.cleanRadioBudget}`;
+        radioBudgetEl.className =
+          snap.radioTransmissions > snap.cleanRadioBudget
+            ? 'px-1.5 py-0.5 text-[10px] font-bold bg-red-950 border border-red-500 text-red-300 rounded-0 shrink-0'
+            : snap.radioTransmissions === snap.cleanRadioBudget
+              ? 'px-1.5 py-0.5 text-[10px] font-bold bg-amber-950 border border-amber-500 text-amber-300 rounded-0 shrink-0'
+              : 'px-1.5 py-0.5 text-[10px] font-bold bg-slate-950 border border-cyan-700 text-cyan-300 rounded-0 shrink-0';
+      }
+    }
     if (btnMute) btnMute.textContent = audio.isMuted() ? '🔇 ЗВУК: ВЫКЛ' : '🔊 ЗВУК: ВКЛ';
 
     if (turnTimerEl) {
@@ -612,6 +638,11 @@ export function initHotlineKumirController(
           ? '✓ Лаз в заборе (E) открыт — двигайся к эвакуации'
           : '○ Лаз в заборе (E) откроется после выполнения целей',
       });
+      rows.push({
+        done: snap.algoContractCompleted,
+        text: snap.algoContractCompleted ? `✓ ${snap.algoContractLabel}` : `★ ${snap.algoContractLabel}`,
+        tone: snap.algoContractRequiredForS ? 'text-pink-300' : 'text-amber-300',
+      });
       for (const r of rows) {
         const li = document.createElement('li');
         li.className = r.done ? 'text-emerald-300 font-bold' : r.tone || 'text-slate-300';
@@ -621,6 +652,20 @@ export function initHotlineKumirController(
     }
 
     renderCluesPanel(snap);
+
+    if (algoAdvisorEl && events.length > 0) {
+      const interceptEv = events.find((ev) => ev.type === 'RADIO_INTERCEPT');
+      const perkEv = events.find((ev) => ev.type === 'ALGO_PERK');
+      if (interceptEv && interceptEv.label) {
+        algoAdvisorEl.textContent = interceptEv.label;
+        algoAdvisorEl.className =
+          'shrink-0 px-2.5 py-1 bg-red-950/95 border-t border-red-500 text-[11px] font-bold text-red-200 rounded-0';
+      } else if (perkEv && perkEv.label) {
+        algoAdvisorEl.textContent = perkEv.label;
+        algoAdvisorEl.className =
+          'shrink-0 px-2.5 py-1 bg-emerald-950/95 border-t border-emerald-500 text-[11px] font-bold text-emerald-200 rounded-0';
+      }
+    }
 
     if (errorBox) {
       if (snap.lastError) {
@@ -696,6 +741,10 @@ export function initHotlineKumirController(
 
     if (levelBadgeEl) levelBadgeEl.textContent = `Ур.${lvlDef.id}/5: ${lvlDef.title}`;
     codeEditor.value = lvlDef.starterCode;
+    if (algoAdvisorEl) {
+      algoAdvisorEl.textContent = '';
+      algoAdvisorEl.classList.add('hidden');
+    }
     termView.clear();
     closeLinuxHelpModal('hk-term-help-overlay');
     if (termOverlay) {
@@ -858,6 +907,9 @@ export function initHotlineKumirController(
       }
       return;
     }
+    if (algoAdvisorEl) {
+      algoAdvisorEl.classList.add('hidden');
+    }
     const step = engine.stepNextAction();
     updateUi(step.snapshot, step.events);
     if (step.openedHelp) openHelpModal(step.helpTopic);
@@ -910,11 +962,24 @@ export function initHotlineKumirController(
   codeEditor.addEventListener('paste', blockPasteOrDrop);
   codeEditor.addEventListener('drop', blockPasteOrDrop);
 
+  const updateDraftAdvisor = () => {
+    if (!algoAdvisorEl) return;
+    const draft = analyzeKumirDraft(codeEditor.value);
+    if (draft.maxConsecutiveSameMove >= 3 && draft.repeatedDirRu) {
+      algoAdvisorEl.textContent = `Совет Старшего: ${draft.maxConsecutiveSameMove}× «${draft.repeatedDirRu}» подряд — сверни в «нц ${draft.maxConsecutiveSameMove} раз ${draft.repeatedDirRu} кц» (меньше шума в эфире!)`;
+      algoAdvisorEl.className =
+        'shrink-0 px-2.5 py-1 bg-amber-950/90 border-t border-amber-500 text-[11px] font-bold text-amber-200 rounded-0';
+    } else {
+      algoAdvisorEl.classList.add('hidden');
+    }
+  };
+
   codeEditor.addEventListener('input', () => {
     if (errorBox && errorBox.textContent?.includes('Вставка отключена')) {
       errorBox.classList.add('hidden');
     }
     syncGutter(null);
+    updateDraftAdvisor();
   });
 
   codeEditor.addEventListener('keydown', (e) => {

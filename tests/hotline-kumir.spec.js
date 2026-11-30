@@ -99,6 +99,20 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     await expect(page.locator('#hk-snippets')).toHaveCount(0);
     await expect(page.locator('#hk-command-ref')).toHaveCount(0);
 
+    // Live runner UI: no "Робот", radio budget visible, Starshiy contract visible, draft advisor triggers on 3x repeat
+    await expect(page.locator('#hk-btn-cam-follow')).toContainText('БОЕЦ');
+    await expect(page.locator('#hk-code-panel')).toContainText('РАПОРТ СТАРШЕМУ');
+    await expect(page.locator('#hk-radio-budget')).toContainText('ЭФИР: ∞');
+    await expect(page.locator('#hk-mission-objectives')).toContainText('Заказ Старшего');
+    const rootVisibleText = await page.locator('#hotline-kumir-root').innerText();
+    expect(rootVisibleText).not.toMatch(/робот/i);
+
+    await page.locator('#hk-code-editor').fill('вправо\nвправо\nвправо');
+    await expect(page.locator('#hk-algo-advisor')).toBeVisible();
+    await expect(page.locator('#hk-algo-advisor')).toContainText('нц 3 раз');
+    await page.locator('#hk-code-editor').fill('нц 3 раз\nвправо\nкц');
+    await expect(page.locator('#hk-algo-advisor')).toBeHidden();
+
     const layoutOk = await page.evaluate(() => {
       const doc = document.documentElement;
       const editorPane = document.getElementById('hk-editor-pane').getBoundingClientRect();
@@ -277,6 +291,8 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     await page.goto('/games/hotline-kumir?seed=42&fastAnim=1&mute=1&skipBriefing=1');
     await expect.poll(() => page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getState().levelId)).toBe(2);
     await expect(page.locator('#hk-level-badge')).toContainText('Ур.2/5');
+    await expect(page.locator('#hk-radio-budget')).toContainText('ЭФИР: 0/6');
+    await expect(page.locator('#hk-mission-objectives')).toContainText('Заказ Старшего');
 
     // Level 2
     await enterEditorRun(page, 'нц 5 раз\nвправо\nкц\nвниз; подключиться');

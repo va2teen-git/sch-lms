@@ -619,3 +619,81 @@ test('Object-bound highlights: size adapts to doors, urns, sofas, vending machin
   const rotSofaRect = getInteractableVisualBounds(rotSofa, s3);
   assert.ok(rotSofaRect.h > 75 && rotSofaRect.w < 44, `Rotated sofa highlight should be vertical, got ${rotSofaRect.w}x${rotSofaRect.h}`);
 });
+
+test('Live runner lore headers, honest runtime loop/if metrics, radio budget, perks & Rank S gate', () => {
+  // 1. Header compatibility: Боец / Агент / Рапорт / Связь / Робот
+  for (const header of ['Боец', 'Агент', 'Рапорт', 'Связь', 'Робот']) {
+    const c = compileKumir(`использовать ${header}\nвправо`);
+    assert.equal(c.ok, true, `Header «использовать ${header}» must compile`);
+  }
+
+  // 2. Fake 1-iteration loop must NOT satisfy REPEAT_BONUS contract
+  const gFake = new HotlineGameEngine(1, 'richard', 42);
+  gFake.startMission();
+  gFake.runProgramImmediate('нц 1 раз\nждать\nкц');
+  assert.equal(gFake.getSnapshot().algoContractCompleted, false);
+  assert.equal(gFake.getSnapshot().lastResult, null);
+
+  gFake.runProgramImmediate('нц 2 раз\nвверх\nкц');
+  assert.equal(gFake.getSnapshot().algoContractCompleted, true);
+
+  // 3. Level 2 radio budget (6 clean turns) + 4+ consecutive identical moves anti-spam
+  const gSpam = new HotlineGameEngine(2, 'richard', 42);
+  gSpam.startMission();
+  const spamRes = gSpam.runProgramImmediate('вправо; вправо; вправо; вправо');
+  assert.ok(spamRes.events.some((e) => e.type === 'RADIO_INTERCEPT'));
+  assert.equal(spamRes.snapshot.idsNoise, 1);
+
+  const gBudget = new HotlineGameEngine(2, 'richard', 42);
+  gBudget.startMission();
+  for (let i = 0; i < 6; i++) {
+    gBudget.runProgramImmediate('ждать');
+  }
+  assert.equal(gBudget.getSnapshot().radioTransmissions, 6);
+  assert.equal(gBudget.getSnapshot().idsNoise, 0);
+  const overRes = gBudget.runProgramImmediate('ждать');
+  assert.equal(overRes.snapshot.radioTransmissions, 7);
+  assert.equal(overRes.snapshot.idsNoise, 1);
+  assert.ok(overRes.events.some((e) => e.type === 'RADIO_INTERCEPT'));
+
+  // 4. Conditional strike perk: "+1 stun turn" when triggered inside "если"
+  const gStrike = new HotlineGameEngine(2, 'richard', 42);
+  gStrike.startMission();
+  gStrike.runProgramImmediate('нц 5 раз\nвправо\nкц\nвниз; подключиться');
+  gStrike.execLinuxCommand('camctl off cam-01 NEON-774');
+  gStrike.execLinuxCommand('laserctl off L1 NEON-774');
+  gStrike.exitTerminal();
+  gStrike.runProgramImmediate('вверх\nнц 7 раз\nвправо\nкц\nвниз');
+  const strikeRes = gStrike.runProgramImmediate(
+    'нц пока не рядом враг\n  ждать\nкц\nесли рядом враг то\n  оглушить вниз\nвсе'
+  );
+  assert.ok(strikeRes.events.some((e) => e.type === 'ALGO_PERK'));
+  const guardAfter = strikeRes.snapshot.enemies.find((e) => e.id === 'guard-hall')!;
+  // Base 3 turns + 1 from conditional strike - 1 world tick = 3 remaining (>= 3, vs 2 without perk)
+  assert.equal(guardAfter.stunTurns, 3);
+
+  // 5. Level 2 Rank S gate: without "если" -> capped at A; with "если" -> S
+  const g2NoIf = new HotlineGameEngine(2, 'richard', 42);
+  g2NoIf.startMission();
+  g2NoIf.runProgramImmediate('нц 5 раз\nвправо\nкц\nвниз; подключиться');
+  g2NoIf.execLinuxCommand('camctl off cam-01 NEON-774');
+  g2NoIf.execLinuxCommand('laserctl off L1 NEON-774');
+  g2NoIf.exitTerminal();
+  const r2NoIf = g2NoIf.runProgramImmediate(
+    'вверх\nнц 5 раз\nвправо\nкц\nнц 5 раз\nвниз\nкц\nпометить\nнц 5 раз\nвверх\nкц\nнц 9 раз\nвправо\nкц\nвниз'
+  );
+  assert.equal(r2NoIf.snapshot.lastResult?.algoContractCompleted, false);
+  assert.equal(r2NoIf.snapshot.lastResult?.grade, 'A');
+
+  const g2WithIf = new HotlineGameEngine(2, 'richard', 42);
+  g2WithIf.startMission();
+  g2WithIf.runProgramImmediate('нц 5 раз\nвправо\nкц\nвниз; подключиться');
+  g2WithIf.execLinuxCommand('camctl off cam-01 NEON-774');
+  g2WithIf.execLinuxCommand('laserctl off L1 NEON-774');
+  g2WithIf.exitTerminal();
+  const r2WithIf = g2WithIf.runProgramImmediate(
+    'вверх\nнц 5 раз\nвправо\nкц\nнц 5 раз\nвниз\nкц\nпометить\nнц 5 раз\nвверх\nкц\nесли справа свободно то вправо все\nнц 8 раз\nвправо\nкц\nвниз'
+  );
+  assert.equal(r2WithIf.snapshot.lastResult?.algoContractCompleted, true);
+  assert.equal(r2WithIf.snapshot.lastResult?.grade, 'S');
+});
