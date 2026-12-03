@@ -10,6 +10,7 @@ import HotlineKumir from '../../components/HotlineKumir.astro';
 <script is:inline src="/static/lms-telemetry.js"></script>
 <script>
   import { initHotlineKumirController } from '../../lib/hotline-kumir/controller.ts';
+  import { createHotlineProgressSync } from '../../lib/hotline-kumir/progress-sync.ts';
   import type { MaskId } from '../../lib/hotline-kumir/types.ts';
 
   const root = document.getElementById('hotline-kumir-root');
@@ -31,57 +32,54 @@ import HotlineKumir from '../../components/HotlineKumir.astro';
     studentBadge.textContent = `${lastName} ${firstName} (${studentClass})`;
   }
 
-  const studentStorageKey = `${studentClass}:${lastName}:${firstName}`;
-  const levelStorageKey = `cyber_boy_level:${studentStorageKey}`;
-  const maskStorageKey = `cyber_boy_mask:${studentStorageKey}`;
-
-  const cachedLevel = parseInt(localStorage.getItem(levelStorageKey) || '1', 10);
-  const initialLevel = Number.isFinite(cachedLevel) ? Math.min(5, Math.max(1, cachedLevel)) : 1;
-  const cachedMask = (localStorage.getItem(maskStorageKey) || 'richard') as MaskId;
-
   if (root) {
     const tracker = window.LMSTelemetry?.create?.({
       missionName: 'Кибер-Boy',
       totalStages: 5,
     });
 
+    const progressSync = createHotlineProgressSync({
+      firstName,
+      lastName,
+      studentClass,
+      sendTelemetryFallback: (payload) => {
+        if (window.parent && window.parent !== window && tracker?.send) {
+          tracker.send('hotline_kumir_complete', payload);
+          return true;
+        }
+        return false;
+      },
+    });
+
+    const { initialLevel, initialMask } = progressSync.getInitialCachedState();
+
+    progressSync.bindWindowListeners(async () => {
+      await window.__HOTLINE_KUMIR_TEST__?.syncFromServer?.();
+    });
+
     initHotlineKumirController(root, {
       initialLevel,
-      initialMask: cachedMask,
-      loadSavedProgress: async () => {
-        try {
-          const res = await fetch(
-            `/api/hotline-kumir/progress?firstName=${encodeURIComponent(firstName)}&lastName=${encodeURIComponent(lastName)}&className=${encodeURIComponent(studentClass)}`
-          );
-          if (!res.ok) return null;
-          const data = await res.json();
-          const currentLevel = Math.min(5, Math.max(1, Number(data?.currentLevel || 1)));
-          localStorage.setItem(levelStorageKey, String(currentLevel));
-          if (data?.selectedMask) {
-            localStorage.setItem(maskStorageKey, String(data.selectedMask));
-          }
-          return {
-            currentLevel,
-            completedCount: Number(data?.completedCount || 0),
-            campaignCompleted: Boolean(data?.campaignCompleted),
-            selectedMask: data?.selectedMask as MaskId | undefined,
-          };
-        } catch {
-          return null;
-        }
-      },
+      initialMask,
+      loadSavedProgress: () => progressSync.loadSavedProgress(),
       onLevelChange: (levelId, mask) => {
-        localStorage.setItem(levelStorageKey, String(levelId));
-        localStorage.setItem(maskStorageKey, mask);
+        progressSync.setCachedLevel(levelId, mask);
       },
       onMissionStart: () => {
         tracker?.start?.();
         tracker?.markActivity?.();
       },
+      onRetrySync: async () => {
+        if (progressSync.getPendingItems().length > 0) {
+          const res = await progressSync.flushPendingQueue();
+          if (res.ok) {
+            await window.__HOTLINE_KUMIR_TEST__?.syncFromServer?.();
+          }
+        } else {
+          await window.__HOTLINE_KUMIR_TEST__?.syncFromServer?.();
+        }
+      },
+      onSyncStatusSubscribe: (listener) => progressSync.subscribe(listener),
       onMissionComplete: async (result, snap) => {
-        const optimisticNext = Math.min(5, result.levelId + 1);
-        localStorage.setItem(levelStorageKey, String(optimisticNext));
-        localStorage.setItem(maskStorageKey, result.mask);
         const meta = {
           level: result.levelId,
           mask: result.mask,
@@ -113,47 +111,24 @@ import HotlineKumir from '../../components/HotlineKumir.astro';
           action_log: [meta],
         };
 
-        try {
-          if (window.parent && window.parent !== window && tracker?.send) {
-            tracker.send('hotline_kumir_complete', payload);
-          } else {
-            const [, progRes] = await Promise.all([
-              fetch('/api/telemetry', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
-              }),
-              fetch('/api/hotline-kumir/progress', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  firstName,
-                  lastName,
-                  className: studentClass,
-                  levelId: result.levelId,
-                  grade: result.grade,
-                  score: result.score,
-                  styleBadge: result.styleBadge,
-                  maskId: result.mask,
-                  locCount: result.locCount,
-                  usedLoops: result.usedLoops,
-                  usedConditions: result.usedConditions,
-                  usedSubprograms: result.usedSubprograms,
-                  linuxCommandsCount: result.linuxCommandsCount,
-                  timeSpentSec: result.timeSpentSec,
-                }),
-              }),
-            ]);
-            if (progRes.ok) {
-              const progData = await progRes.json();
-              if (progData?.currentLevel) {
-                localStorage.setItem(levelStorageKey, String(progData.currentLevel));
-              }
-            }
-          }
-        } catch (err) {
-          console.warn('Telemetry send error:', err);
-        }
+        const progressBody = {
+          firstName,
+          lastName,
+          className: studentClass,
+          levelId: result.levelId,
+          grade: result.grade,
+          score: result.score,
+          styleBadge: result.styleBadge,
+          maskId: result.mask,
+          locCount: result.locCount,
+          usedLoops: result.usedLoops,
+          usedConditions: result.usedConditions,
+          usedSubprograms: result.usedSubprograms,
+          linuxCommandsCount: result.linuxCommandsCount,
+          timeSpentSec: result.timeSpentSec,
+        };
+
+        await progressSync.saveLevelCompletion(progressBody, payload);
       },
     });
   }

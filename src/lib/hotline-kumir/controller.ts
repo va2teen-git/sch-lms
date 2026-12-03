@@ -6,6 +6,7 @@ import { ARTIFACT_KIND_META } from './inventory-catalog.ts';
 import { KUMIR_HELP_SECTIONS, resolveHelpSectionId } from './kumir-help.ts';
 import { HotlineCanvasRenderer } from './renderer.ts';
 import { getContextualHint, getDraftAdvice, type HintTier } from './smart-advisor.ts';
+import type { SyncSnapshot } from './progress-sync.ts';
 import { CyberTerminalView } from '../terminal/cyber-terminal-view.ts';
 import {
   closeLinuxHelpModal,
@@ -40,6 +41,7 @@ declare global {
       execLinux: (cmd: string) => { output: string; exitCode: number; snapshot: WorldSnapshot };
       forceTimeout: () => WorldSnapshot;
       getHighlightRects: () => ReturnType<HotlineCanvasRenderer['getHighlightRects']>;
+      syncFromServer?: () => Promise<void>;
     };
     LMSTelemetry?: {
       create?: (opts: Record<string, unknown>) => {
@@ -62,9 +64,11 @@ export interface HotlineControllerHooks {
     selectedMask?: MaskId;
   } | null>;
   onLevelChange?: (levelId: number, mask: MaskId) => void;
-  onMissionComplete?: (result: LevelResult, snap: WorldSnapshot) => void;
+  onMissionComplete?: (result: LevelResult, snap: WorldSnapshot) => Promise<void> | void;
   onMissionStart?: (levelId: number, mask: MaskId) => void;
   onAlertTriggered?: (levelId: number, reason: string) => void;
+  onRetrySync?: () => Promise<void> | void;
+  onSyncStatusSubscribe?: (listener: (sync: SyncSnapshot) => void) => () => void;
 }
 
 const MASK_INFO: Record<MaskId, { name: string; perk: string }> = {
@@ -134,6 +138,7 @@ export function initHotlineKumirController(
   const trackLabelEl = root.querySelector<HTMLElement>('#hk-track-label');
   const btnMute = root.querySelector<HTMLButtonElement>('#hk-btn-mute');
   const btnHint = root.querySelector<HTMLButtonElement>('#hk-btn-hint');
+  const syncBadgeBtn = root.querySelector<HTMLButtonElement>('#hk-sync-badge');
 
   // Camera & portrait controls
   const tileCoordsEl = root.querySelector<HTMLElement>('#hk-tile-coords');
@@ -182,6 +187,9 @@ export function initHotlineKumirController(
   const resultStyleEl = root.querySelector<HTMLElement>('#hk-result-style');
   const resultDebriefEl = root.querySelector<HTMLElement>('#hk-result-debrief');
   const resultStatsEl = root.querySelector<HTMLElement>('#hk-result-stats');
+  const resultSyncBoxEl = root.querySelector<HTMLDivElement>('#hk-result-sync-box');
+  const resultSyncTextEl = root.querySelector<HTMLElement>('#hk-result-sync-text');
+  const btnRetrySync = root.querySelector<HTMLButtonElement>('#hk-btn-retry-sync');
   const btnNextLevel = root.querySelector<HTMLButtonElement>('#hk-btn-next-level');
   const btnRetryLevel = root.querySelector<HTMLButtonElement>('#hk-btn-retry-level');
 
@@ -246,6 +254,81 @@ export function initHotlineKumirController(
   let lastLinuxErr = '';
   let consecutiveTimeouts = 0;
   let motdShownForLevel = false;
+  let currentSyncSnapshot: SyncSnapshot = {
+    status: 'idle',
+    pendingCount: 0,
+    message: 'Синхронизация с сервером активна',
+  };
+
+  const renderSyncStatus = (sync: SyncSnapshot) => {
+    currentSyncSnapshot = sync;
+
+    if (syncBadgeBtn) {
+      syncBadgeBtn.title = sync.message;
+      if (sync.status === 'offline_queued') {
+        syncBadgeBtn.textContent = `⚠️ ОЧЕРЕДЬ (${sync.pendingCount})`;
+        syncBadgeBtn.className =
+          'px-1.5 py-0.5 text-[11px] font-black bg-red-950 border border-red-400 text-red-200 rounded-0 cursor-pointer shrink-0 animate-pulse';
+      } else if (sync.status === 'error') {
+        syncBadgeBtn.textContent = '⚠️ НЕТ СВЯЗИ';
+        syncBadgeBtn.className =
+          'px-1.5 py-0.5 text-[11px] font-black bg-red-950 border border-red-400 text-red-200 rounded-0 cursor-pointer shrink-0';
+      } else if (sync.status === 'saving') {
+        syncBadgeBtn.textContent = '⏳ СОХР…';
+        syncBadgeBtn.className =
+          'px-1.5 py-0.5 text-[11px] font-bold bg-cyan-950 border border-cyan-400 text-cyan-200 rounded-0 cursor-pointer shrink-0';
+      } else {
+        syncBadgeBtn.textContent = '☁️ ОК';
+        syncBadgeBtn.className =
+          'px-1.5 py-0.5 text-[11px] font-bold bg-slate-900 border border-emerald-500/80 text-emerald-300 rounded-0 cursor-pointer shrink-0';
+      }
+    }
+
+    const snap = engine.getSnapshot();
+    const isVictoryModal = snap.phase === 'EXTRACTION';
+    if (resultSyncBoxEl && resultSyncTextEl) {
+      if (!isVictoryModal) {
+        resultSyncBoxEl.classList.add('hidden');
+        if (btnNextLevel) {
+          btnNextLevel.disabled = false;
+          btnNextLevel.classList.remove('opacity-50', 'cursor-wait');
+        }
+        return;
+      }
+
+      resultSyncBoxEl.classList.remove('hidden');
+      resultSyncTextEl.textContent = sync.message;
+
+      if (sync.status === 'saving') {
+        resultSyncBoxEl.className =
+          'p-2.5 bg-slate-950 border border-cyan-500/80 text-xs flex items-center justify-between gap-2';
+        resultSyncTextEl.className = 'text-cyan-200 font-bold';
+        btnRetrySync?.classList.add('hidden');
+        if (btnNextLevel) {
+          btnNextLevel.disabled = true;
+          btnNextLevel.classList.add('opacity-50', 'cursor-wait');
+        }
+      } else if (sync.status === 'offline_queued' || sync.status === 'error') {
+        resultSyncBoxEl.className =
+          'p-2.5 bg-red-950/90 border border-red-400 text-xs flex items-center justify-between gap-2';
+        resultSyncTextEl.className = 'text-red-100 font-bold';
+        btnRetrySync?.classList.remove('hidden');
+        if (btnNextLevel) {
+          btnNextLevel.disabled = false;
+          btnNextLevel.classList.remove('opacity-50', 'cursor-wait');
+        }
+      } else {
+        resultSyncBoxEl.className =
+          'p-2.5 bg-emerald-950/80 border border-emerald-500 text-xs flex items-center justify-between gap-2';
+        resultSyncTextEl.className = 'text-emerald-200 font-bold';
+        btnRetrySync?.classList.add('hidden');
+        if (btnNextLevel) {
+          btnNextLevel.disabled = false;
+          btnNextLevel.classList.remove('opacity-50', 'cursor-wait');
+        }
+      }
+    }
+  };
 
   const getCurrentLevelDef = () =>
     HOTLINE_KUMIR_LEVELS.find((l) => l.id === currentLevelId) || HOTLINE_KUMIR_LEVELS[0];
@@ -692,6 +775,7 @@ export function initHotlineKumirController(
           'Бойцы враждующего синдиката перехватили тебя. Нажми [R] или «Повторить» для мгновенного перезапуска сцены!';
       }
       if (btnNextLevel) btnNextLevel.classList.add('hidden');
+      renderSyncStatus(currentSyncSnapshot);
       return;
     }
 
@@ -741,6 +825,7 @@ export function initHotlineKumirController(
         btnNextLevel.classList.add('hidden');
       }
     }
+    renderSyncStatus(currentSyncSnapshot);
   };
 
   const playEventsAudio = (events: WorldEvent[]) => {
@@ -1008,7 +1093,7 @@ export function initHotlineKumirController(
     }, 1000);
   };
 
-  const loadLevel = (levelId: number, mask: MaskId, showBriefing = true) => {
+  const loadLevel = (levelId: number, mask: MaskId, showBriefing = true, persistChange = true) => {
     stopExecutionLoop();
     stopTurnClock();
     currentLevelId = levelId;
@@ -1068,7 +1153,9 @@ export function initHotlineKumirController(
     }
 
     resetTurnClock();
-    hooks.onLevelChange?.(levelId, mask);
+    if (persistChange) {
+      hooks.onLevelChange?.(levelId, mask);
+    }
 
     if (briefingOverlay && showBriefing) {
       briefingOverlay.classList.remove('hidden');
@@ -1226,6 +1313,16 @@ export function initHotlineKumirController(
     audio.toggleMute();
     updateUi(engine.getSnapshot(), []);
   });
+
+  syncBadgeBtn?.addEventListener('click', () => {
+    void hooks.onRetrySync?.();
+  });
+
+  btnRetrySync?.addEventListener('click', () => {
+    void hooks.onRetrySync?.();
+  });
+
+  const unsubscribeSync = hooks.onSyncStatusSubscribe?.(renderSyncStatus) ?? null;
 
   btnTermClose?.addEventListener('click', () => {
     closeTerminalModal();
@@ -1631,40 +1728,51 @@ export function initHotlineKumirController(
       return res.snapshot;
     },
     getHighlightRects: () => renderer.getHighlightRects(),
+    syncFromServer: () => syncFromServer(),
   };
 
-  loadLevel(initialLevel, selectedMask, !params.has('skipBriefing'));
+  const syncFromServer = async (): Promise<void> => {
+    if (!hooks.loadSavedProgress) return;
+    const saved = await hooks.loadSavedProgress();
+    if (!saved || levelOverriddenByTest) return;
+    campaignCompleted = Boolean(saved.campaignCompleted);
+    const snap = engine.getSnapshot();
+    const untouched =
+      snap.player.stepsTaken === 0 &&
+      !snap.alarmTriggered &&
+      !snap.hackCompleted &&
+      snap.paintedCount === 0;
+    const targetLevel = Math.min(5, Math.max(1, saved.currentLevel || 1));
+    const targetMask =
+      !initialMaskParam && saved.selectedMask && MASK_INFO[saved.selectedMask]
+        ? saved.selectedMask
+        : selectedMask;
 
-  if (hooks.loadSavedProgress) {
-    void hooks.loadSavedProgress().then((saved) => {
-      if (!saved || levelOverriddenByTest) return;
-      campaignCompleted = Boolean(saved.campaignCompleted);
-      const snap = engine.getSnapshot();
-      const untouched =
-        snap.player.stepsTaken === 0 &&
-        !snap.alarmTriggered &&
-        !snap.hackCompleted &&
-        snap.paintedCount === 0;
-      if (!untouched) {
-        updateUi(snap, []);
-        return;
+    if (!untouched) {
+      if (targetLevel > currentLevelId) {
+        showAdvisorBanner(
+          `На сервере уже открыт Уровень ${targetLevel} — нажми F5, чтобы перейти к нему`,
+          'amber'
+        );
       }
-      const targetLevel = Math.min(5, Math.max(1, saved.currentLevel || 1));
-      const targetMask =
-        !initialMaskParam && saved.selectedMask && MASK_INFO[saved.selectedMask]
-          ? saved.selectedMask
-          : selectedMask;
-      if (targetLevel !== currentLevelId || targetMask !== selectedMask) {
-        loadLevel(targetLevel, targetMask, !params.has('skipBriefing'));
-      } else {
-        updateUi(snap, []);
-      }
-    });
-  }
+      updateUi(snap, []);
+      return;
+    }
+
+    if (targetLevel !== currentLevelId || targetMask !== selectedMask) {
+      loadLevel(targetLevel, targetMask, !params.has('skipBriefing'), false);
+    } else {
+      updateUi(snap, []);
+    }
+  };
+
+  loadLevel(initialLevel, selectedMask, !params.has('skipBriefing'), false);
+  void syncFromServer();
 
   return () => {
     stopExecutionLoop();
     stopTurnClock();
+    unsubscribeSync?.();
     window.removeEventListener('keydown', globalKeyHandler);
     canvas.removeEventListener('pointerdown', onCanvasPointerDown);
     canvas.removeEventListener('pointermove', onCanvasPointerMove);
