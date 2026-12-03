@@ -651,4 +651,85 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     expect(externalUrls).toEqual([]);
     expect(consoleErrors).toEqual([]);
   });
+
+  test('8. Offline save failure shows visible warning, queues progress, retries & syncs to SQLite without losing level; 503 GET does not reset level', async ({ page }) => {
+    await setupStudentSession(page);
+    await page.setViewportSize({ width: 1366, height: 768 });
+
+    let abortPost = true;
+    let forceGet503 = false;
+    await page.route('**/api/hotline-kumir/progress*', async (route) => {
+      const req = route.request();
+      if (req.method() === 'POST' && abortPost) {
+        await route.abort('failed');
+        return;
+      }
+      if (req.method() === 'GET' && forceGet503) {
+        await route.fulfill({
+          status: 503,
+          contentType: 'application/json',
+          body: JSON.stringify({ success: false, error: 'Database temporarily unavailable' }),
+        });
+        return;
+      }
+      await route.continue();
+    });
+
+    await page.goto('/games/hotline-kumir?seed=42&fastAnim=1&mute=1&skipBriefing=1');
+    await expect.poll(() => page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getState().levelId)).toBe(1);
+
+    // Beat Level 1 while POST /api/hotline-kumir/progress fails
+    await enterEditorRun(page, 'вверх; вверх\nнц 4 раз\nвправо\nкц\nподключиться');
+    await runLinuxInModal(page, ['cat .gate.conf', 'unlock 4821']);
+    await enterEditorRun(page, 'нц 10 раз\nвправо\nкц\nпометить\nвправо; вправо; вправо\nнц 4 раз\nвниз\nкц');
+
+    await expect(page.locator('#hk-result-overlay')).toBeVisible();
+    await expect(page.locator('#hk-result-sync-box')).toBeVisible();
+    await expect(page.locator('#hk-result-sync-text')).toContainText('очереди');
+    await expect(page.locator('#hk-btn-retry-sync')).toBeVisible();
+    await expect(page.locator('#hk-sync-badge')).toContainText('ОЧЕРЕДЬ (1)');
+
+    const pendingAfterFail = await page.evaluate(() =>
+      localStorage.getItem('cyber_boy_pending:8-класс:Агент:ТестХК')
+    );
+    expect(pendingAfterFail).toBeTruthy();
+    expect(pendingAfterFail).toContain('"levelId":1');
+
+    // Restore network and retry via button
+    abortPost = false;
+    const retryPostPromise = page.waitForResponse(
+      (r) => r.url().includes('/api/hotline-kumir/progress') && r.request().method() === 'POST' && r.status() === 200
+    );
+    await page.locator('#hk-btn-retry-sync').click();
+    await retryPostPromise;
+
+    await expect(page.locator('#hk-result-sync-text')).toContainText('сохранён');
+    await expect(page.locator('#hk-btn-retry-sync')).toBeHidden();
+    await expect(page.locator('#hk-sync-badge')).toContainText('ОК');
+
+    const pendingAfterRetry = await page.evaluate(() =>
+      localStorage.getItem('cyber_boy_pending:8-класс:Агент:ТестХК')
+    );
+    expect(pendingAfterRetry).toBeNull();
+
+    // 503 on GET must NOT overwrite cached level 2 back to 1
+    forceGet503 = true;
+    await page.goto('/games/hotline-kumir?seed=42&fastAnim=1&mute=1&skipBriefing=1');
+    await expect.poll(() => page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getState().levelId)).toBe(2);
+    await expect(page.locator('#hk-sync-badge')).toContainText('НЕТ СВЯЗИ');
+
+    // Lowercase + swapped First/Last name login still resumes at Level 2 from server
+    forceGet503 = false;
+    await page.addInitScript(() => {
+      localStorage.setItem('student_firstName', 'агент');
+      localStorage.setItem('student_lastName', 'тестхк');
+      localStorage.setItem('student_class', '8-класс');
+      for (const k of Object.keys(localStorage)) {
+        if (k.startsWith('cyber_boy_')) localStorage.removeItem(k);
+      }
+    });
+    await page.goto('/games/hotline-kumir?seed=42&fastAnim=1&mute=1&skipBriefing=1');
+    await expect.poll(() => page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getState().levelId)).toBe(2);
+    await expect(page.locator('#hk-sync-badge')).toContainText('ОК');
+  });
 });
