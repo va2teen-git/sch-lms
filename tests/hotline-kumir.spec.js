@@ -889,4 +889,47 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     await expect.poll(() => page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getState().levelId)).toBe(2);
     await expect(page.locator('#hk-sync-badge')).toContainText('ОК');
   });
+
+  test('Dark Lord test account allows free level selection while hidden for regular students', async ({ page }) => {
+    await page.setViewportSize({ width: 1366, height: 768 });
+
+    // 1. Regular student: level selector controls stay hidden
+    await page.goto('/games/hotline-kumir?seed=42&fastAnim=1&mute=1');
+    await page.evaluate(() => {
+      localStorage.setItem('student_firstName', 'Иван');
+      localStorage.setItem('student_lastName', 'Петров');
+      localStorage.setItem('student_class', '8-класс');
+    });
+    await page.goto('/games/hotline-kumir?seed=42&fastAnim=1&mute=1');
+    await expect(page.locator('#hk-briefing-overlay')).toBeVisible();
+    await expect(page.locator('#hk-test-mode-badge')).toHaveCount(0);
+    await expect(page.locator('#hk-level-select')).toHaveCount(0);
+    await expect(page.locator('#hk-briefing-level-picker')).toBeHidden();
+
+    // 2. Dark Lord test account (case & yo-insensitive): free level picker is active
+    await page.evaluate(() => {
+      localStorage.setItem('student_firstName', 'Тёмный');
+      localStorage.setItem('student_lastName', 'Лорд');
+      localStorage.setItem('student_class', '8-класс');
+    });
+    await page.goto('/games/hotline-kumir?seed=42&fastAnim=1&mute=1');
+    await expect(page.locator('#hk-briefing-overlay')).toBeVisible();
+    await expect(page.locator('#hk-test-mode-badge')).toBeVisible();
+    await expect(page.locator('#hk-level-select')).toBeVisible();
+    await expect(page.locator('#hk-briefing-level-picker')).toBeVisible();
+
+    // Switch directly to Level 6 via briefing picker button
+    await page.locator('#hk-briefing-level-buttons [data-level-choice="6"]').click();
+    await expect.poll(() => page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getState().levelId)).toBe(6);
+    await expect(page.locator('#hk-briefing-title')).toContainText('КРЫША СИНДИКАТА');
+
+    // Start Level 6 and skip cutscene, then switch to Level 3 via top HUD dropdown
+    await page.locator('#hk-btn-start-mission').click();
+    await page.locator('#hk-cutscene-skip').click();
+    await expect(page.locator('#hk-boss-cutscene')).toBeHidden();
+
+    await page.locator('#hk-level-select').selectOption('3');
+    await expect.poll(() => page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getState().levelId)).toBe(3);
+    await expect(page.locator('#hk-level-badge')).toContainText('Ур.3/6');
+  });
 });

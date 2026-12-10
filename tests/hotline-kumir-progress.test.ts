@@ -4,6 +4,7 @@ import Database from 'better-sqlite3';
 import {
   ensureHotlineKumirProgressSchema,
   getStudentHotlineProgress,
+  isHotlineTestAccount,
   normalizeStudentNameToken,
   upsertHotlineKumirProgress,
 } from '../src/lib/hotline-kumir-progress.ts';
@@ -248,4 +249,28 @@ test('HotlineProgressSync: HTTP 503 on GET with empty queue does not reset cache
   assert.equal(loaded, null);
   assert.equal(storage.getItem(sync.keys.levelStorageKey), '4');
   assert.equal(sync.getSnapshot().status, 'error');
+});
+
+test('isHotlineTestAccount: Dark Lord identity variants and DB LEVEL_LOCKED bypass', () => {
+  assert.equal(isHotlineTestAccount('Темный', 'Лорд'), true);
+  assert.equal(isHotlineTestAccount('Тёмный', 'Лорд'), true);
+  assert.equal(isHotlineTestAccount('лорд', 'тёмный'), true);
+  assert.equal(isHotlineTestAccount('  ТЕМНЫЙ  ', '  лорд '), true);
+  assert.equal(isHotlineTestAccount('Иван', 'Петров'), false);
+  assert.equal(isHotlineTestAccount('Боец', 'Ночной'), false);
+
+  const db = new Database(':memory:');
+  ensureHotlineKumirProgressSchema(db);
+
+  // Regular student still cannot skip directly to Level 6
+  assert.throws(
+    () => upsertHotlineKumirProgress(db, makeRecord('Иван', 'Петров', '8-класс', 6)),
+    (err: Error & { currentLevel?: number }) => err.message === 'LEVEL_LOCKED' && err.currentLevel === 1
+  );
+
+  // Dark Lord test account can save Level 6 progress directly without Levels 1..5
+  const darkLordSummary = upsertHotlineKumirProgress(db, makeRecord('Тёмный', 'Лорд', '8-класс', 6));
+  assert.equal(darkLordSummary.completedCount, 1);
+  assert.equal(darkLordSummary.levels[0].levelId, 6);
+  db.close();
 });
