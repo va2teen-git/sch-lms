@@ -49,6 +49,16 @@ export function normalizeStudentNameToken(value: string): string {
   return value.trim().replace(/\s+/g, ' ').toLowerCase().replace(/ё/g, 'е');
 }
 
+export function isHotlineTestAccount(firstName: string, lastName: string): boolean {
+  const fn = normalizeStudentNameToken(firstName);
+  const ln = normalizeStudentNameToken(lastName);
+  if ((fn === 'темный' && ln === 'лорд') || (fn === 'лорд' && ln === 'темный')) {
+    return true;
+  }
+  const combined = `${fn} ${ln}`.trim();
+  return combined === 'темный лорд' || combined === 'лорд темный';
+}
+
 interface IdentityPair {
   firstName: string;
   lastName: string;
@@ -203,7 +213,7 @@ export function upsertHotlineKumirProgress(
 
     const beforeSummary = getStudentHotlineProgress(db, { firstName, lastName, className });
     const maxAllowedLevel = beforeSummary.campaignCompleted ? TOTAL_CAMPAIGN_LEVELS : beforeSummary.currentLevel;
-    if (rec.levelId > maxAllowedLevel) {
+    if (!isHotlineTestAccount(firstName, lastName) && rec.levelId > maxAllowedLevel) {
       const err = new Error('LEVEL_LOCKED') as Error & { currentLevel?: number };
       err.currentLevel = beforeSummary.currentLevel;
       throw err;

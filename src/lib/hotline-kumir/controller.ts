@@ -60,6 +60,7 @@ declare global {
 export interface HotlineControllerHooks {
   initialLevel?: number;
   initialMask?: MaskId;
+  allowLevelSelect?: boolean;
   loadSavedProgress?: () => Promise<{
     currentLevel: number;
     completedCount: number;
@@ -123,6 +124,8 @@ export function initHotlineKumirController(
 
   const levelBadgeEl = root.querySelector<HTMLElement>('#hk-level-badge');
   const campaignBadgeEl = root.querySelector<HTMLElement>('#hk-campaign-badge');
+  const testModeSlotEl = root.querySelector<HTMLElement>('#hk-test-mode-slot');
+  let levelSelectEl: HTMLSelectElement | null = null;
   const maskLabelEl = root.querySelector<HTMLElement>('#hk-mask-badge');
   const phaseBadgeEl = root.querySelector<HTMLElement>('#hk-phase-badge');
   const turnTimerEl = root.querySelector<HTMLElement>('#hk-turn-timer');
@@ -167,6 +170,8 @@ export function initHotlineKumirController(
   const briefingTimeEl = root.querySelector<HTMLElement>('#hk-briefing-time');
   const briefingTextEl = root.querySelector<HTMLElement>('#hk-briefing-text');
   const briefingCurriculumEl = root.querySelector<HTMLElement>('#hk-briefing-curriculum');
+  const briefingLevelPickerEl = root.querySelector<HTMLDivElement>('#hk-briefing-level-picker');
+  const briefingLevelButtonsEl = root.querySelector<HTMLDivElement>('#hk-briefing-level-buttons');
   const maskButtons = Array.from(root.querySelectorAll<HTMLButtonElement>('[data-mask-choice]'));
   const btnStartMission = root.querySelector<HTMLButtonElement>('#hk-btn-start-mission');
 
@@ -268,6 +273,7 @@ export function initHotlineKumirController(
   let alertReported = false;
   let campaignCompleted = false;
   let levelOverriddenByTest = false;
+  let manualLevelSelected = false;
   let selectedArtifactId: string | null = null;
   let knownArtifactIds = new Set<string>();
   let unreadArtifactIds = new Set<string>();
@@ -1319,10 +1325,79 @@ export function initHotlineKumirController(
 
     renderPortraits();
     syncCameraButtons();
+    syncLevelPickerUi(levelId);
     audio.setBossPhase(1);
     audio.syncLevelTrack(levelId);
     updateUi(engine.getSnapshot(), []);
   };
+
+  const syncLevelPickerUi = (levelId: number): void => {
+    if (!hooks.allowLevelSelect) return;
+    if (levelSelectEl) {
+      levelSelectEl.value = String(levelId);
+    }
+    if (briefingLevelButtonsEl) {
+      const btns = Array.from(briefingLevelButtonsEl.querySelectorAll<HTMLButtonElement>('[data-level-choice]'));
+      for (const b of btns) {
+        const isCur = Number(b.dataset.levelChoice) === levelId;
+        b.className = isCur
+          ? 'px-2 py-1 text-left text-[11px] font-bold border-2 border-cyan-400 bg-cyan-950/80 text-white rounded-0 cursor-pointer truncate'
+          : 'px-2 py-1 text-left text-[11px] font-bold border border-purple-500/60 bg-slate-950/90 text-purple-200 hover:border-pink-400 rounded-0 cursor-pointer truncate';
+      }
+    }
+  };
+
+  if (hooks.allowLevelSelect) {
+    if (testModeSlotEl) {
+      const badge = document.createElement('span');
+      badge.id = 'hk-test-mode-badge';
+      badge.className = 'px-2 py-0.5 text-xs font-black bg-purple-950 border border-purple-400 text-purple-200 rounded-0';
+      badge.textContent = '🧪 ТЕСТ';
+
+      const sel = document.createElement('select');
+      sel.id = 'hk-level-select';
+      sel.setAttribute('aria-label', 'Выбор уровня (тестовый режим)');
+      sel.className =
+        'px-2 py-0.5 text-xs font-bold bg-purple-950 border border-purple-400 text-purple-100 hover:border-cyan-400 rounded-0 cursor-pointer max-w-[210px]';
+      sel.innerHTML = HOTLINE_KUMIR_LEVELS.map(
+        (lvl) => `<option value="${lvl.id}">Ур.${lvl.id}: ${lvl.title}</option>`
+      ).join('');
+
+      testModeSlotEl.replaceChildren(badge, sel);
+      testModeSlotEl.classList.remove('hidden');
+      testModeSlotEl.classList.add('inline-flex');
+      levelSelectEl = sel;
+    }
+    if (briefingLevelPickerEl && briefingLevelButtonsEl) {
+      briefingLevelButtonsEl.innerHTML = HOTLINE_KUMIR_LEVELS.map(
+        (lvl) =>
+          `<button type="button" data-level-choice="${lvl.id}" class="px-2 py-1 text-left text-[11px] font-bold border border-purple-500/60 bg-slate-950/90 text-purple-200 hover:border-pink-400 rounded-0 cursor-pointer truncate">Ур.${lvl.id}: ${lvl.title}</button>`
+      ).join('');
+      briefingLevelPickerEl.classList.remove('hidden');
+      briefingLevelPickerEl.classList.add('flex');
+    }
+  }
+
+  const onLevelSelectChange = () => {
+    if (!hooks.allowLevelSelect || !levelSelectEl) return;
+    const chosen = parseInt(levelSelectEl.value, 10);
+    if (!Number.isFinite(chosen)) return;
+    manualLevelSelected = true;
+    loadLevel(chosen, selectedMask, true, true);
+  };
+
+  const onBriefingLevelClick = (ev: MouseEvent) => {
+    if (!hooks.allowLevelSelect) return;
+    const btn = (ev.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-level-choice]');
+    if (!btn) return;
+    const chosen = parseInt(btn.dataset.levelChoice || '', 10);
+    if (!Number.isFinite(chosen)) return;
+    manualLevelSelected = true;
+    loadLevel(chosen, selectedMask, true, true);
+  };
+
+  levelSelectEl?.addEventListener('change', onLevelSelectChange);
+  briefingLevelButtonsEl?.addEventListener('click', onBriefingLevelClick);
 
   const runCode = async (): Promise<void> => {
     audio.unlock();
@@ -1890,7 +1965,7 @@ export function initHotlineKumirController(
   const syncFromServer = async (): Promise<void> => {
     if (!hooks.loadSavedProgress) return;
     const saved = await hooks.loadSavedProgress();
-    if (!saved || levelOverriddenByTest) return;
+    if (!saved || levelOverriddenByTest || manualLevelSelected) return;
     campaignCompleted = Boolean(saved.campaignCompleted);
     const snap = engine.getSnapshot();
     const untouched =
@@ -1941,6 +2016,8 @@ export function initHotlineKumirController(
     codeEditor.removeEventListener('drop', blockPasteOrDrop);
     inventoryModalListEl?.removeEventListener('click', onInventoryArtifactClick);
     inventoryFiltersEl?.removeEventListener('click', onInventoryFilterClick);
+    levelSelectEl?.removeEventListener('change', onLevelSelectChange);
+    briefingLevelButtonsEl?.removeEventListener('click', onBriefingLevelClick);
     unbindTerminal();
     resizeObserver?.disconnect();
     renderer.dispose();
