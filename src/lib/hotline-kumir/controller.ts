@@ -1,5 +1,6 @@
 import { HOTLINE_KUMIR_LEVELS } from '../../data/hotline-kumir-levels.ts';
 import { HotlineAudioSynth, type CassetteTrackId } from './audio-synth.ts';
+import { BossCutscenePlayer } from './boss-cutscene.ts';
 import type { CameraMode } from './camera.ts';
 import { HotlineGameEngine } from './game-engine.ts';
 import { ARTIFACT_KIND_META } from './inventory-catalog.ts';
@@ -41,6 +42,8 @@ declare global {
       execLinux: (cmd: string) => { output: string; exitCode: number; snapshot: WorldSnapshot };
       forceTimeout: () => WorldSnapshot;
       getHighlightRects: () => ReturnType<HotlineCanvasRenderer['getHighlightRects']>;
+      isCutsceneActive: () => boolean;
+      skipCutscene: () => void;
       syncFromServer?: () => Promise<void>;
     };
     LMSTelemetry?: {
@@ -83,7 +86,7 @@ export function initHotlineKumirController(
   hooks: HotlineControllerHooks = {}
 ): () => void {
   const params = new URLSearchParams(window.location.search);
-  const initialLevel = Math.min(5, Math.max(1, hooks.initialLevel ?? 1));
+  const initialLevel = Math.min(6, Math.max(1, hooks.initialLevel ?? 1));
   const initialMaskParam = params.get('mask') as MaskId | null;
   let selectedMask: MaskId =
     initialMaskParam && MASK_INFO[initialMaskParam]
@@ -130,6 +133,14 @@ export function initHotlineKumirController(
   const statusObjEl = root.querySelector<HTMLElement>('#hk-obj-status');
   const idsBadgeEl = root.querySelector<HTMLElement>('#hk-ids-badge');
   const hpBadgeEl = root.querySelector<HTMLElement>('#hk-hp-badge');
+  const bossBarEl = root.querySelector<HTMLElement>('#hk-boss-bar');
+  const bossNameEl = root.querySelector<HTMLElement>('#hk-boss-name');
+  const bossPhaseEl = root.querySelector<HTMLElement>('#hk-boss-phase');
+  const bossHpFillEl = root.querySelector<HTMLElement>('#hk-boss-hp-fill');
+  const bossHpTextEl = root.querySelector<HTMLElement>('#hk-boss-hp-text');
+  const bossStanceEl = root.querySelector<HTMLElement>('#hk-boss-stance');
+  const ammoBadgeEl = root.querySelector<HTMLElement>('#hk-ammo-badge');
+  const dodgeBadgeEl = root.querySelector<HTMLElement>('#hk-dodge-badge');
   const activeLineEl = root.querySelector<HTMLElement>('#hk-active-line-label');
 
   const btnRun = root.querySelector<HTMLButtonElement>('#hk-btn-run');
@@ -193,12 +204,30 @@ export function initHotlineKumirController(
   const btnNextLevel = root.querySelector<HTMLButtonElement>('#hk-btn-next-level');
   const btnRetryLevel = root.querySelector<HTMLButtonElement>('#hk-btn-retry-level');
 
+  // Boss intro cutscene overlay
+  const cutsceneOverlay = root.querySelector<HTMLDivElement>('#hk-boss-cutscene');
+  const cutsceneCanvas = root.querySelector<HTMLCanvasElement>('#hk-cutscene-canvas');
+  const cutsceneSubtitleEl = root.querySelector<HTMLElement>('#hk-cutscene-subtitle');
+  const cutsceneTitleCardEl = root.querySelector<HTMLElement>('#hk-cutscene-title-card');
+  const cutsceneProgressEl = root.querySelector<HTMLElement>('#hk-cutscene-progress');
+  const btnCutsceneSkip = root.querySelector<HTMLButtonElement>('#hk-cutscene-skip');
+
   if (!canvas || !codeEditor) {
     throw new Error('HotlineKumir DOM elements missing');
   }
 
   const renderer = new HotlineCanvasRenderer(canvas, fastAnim);
   const audio = new HotlineAudioSynth(forceMute);
+  const bossCutscene = new BossCutscenePlayer({
+    overlayEl: cutsceneOverlay,
+    canvasEl: cutsceneCanvas,
+    subtitleEl: cutsceneSubtitleEl,
+    titleCardEl: cutsceneTitleCardEl,
+    progressEl: cutsceneProgressEl,
+    skipBtnEl: btnCutsceneSkip,
+    fastAnim,
+    onSfx: (cue) => audio.playSfx(cue),
+  });
 
   const renderPortraits = () => {
     if (briefingPortraitCanvas) {
@@ -819,7 +848,7 @@ export function initHotlineKumirController(
       ].join('<br/>');
     }
     if (btnNextLevel) {
-      if (res.levelId < 5) {
+      if (res.levelId < 6) {
         btnNextLevel.classList.remove('hidden');
       } else {
         btnNextLevel.classList.add('hidden');
@@ -831,11 +860,21 @@ export function initHotlineKumirController(
   const playEventsAudio = (events: WorldEvent[]) => {
     for (const ev of events) {
       if (ev.type === 'ROBOT_MOVED') audio.playSfx('step');
-      else if (ev.type === 'ROBOT_DASHED' || ev.type === 'DECOY_THROWN') audio.playSfx('dash');
+      else if (ev.type === 'ROBOT_DASHED' || ev.type === 'DECOY_THROWN' || ev.type === 'PLAYER_DODGE')
+        audio.playSfx('dash');
       else if (ev.type === 'TILE_PAINTED') audio.playSfx('paint');
       else if (ev.type === 'DOOR_BROKEN') audio.playSfx('door_breach');
       else if (ev.type === 'ENEMY_STUNNED' || ev.type === 'ENEMY_OFFLINE' || ev.type === 'ENEMY_SHIELD_BROKEN')
         audio.playSfx('strike');
+      else if (ev.type === 'PLAYER_SHOT') audio.playSfx('gunshot');
+      else if (ev.type === 'PLAYER_RELOAD') audio.playSfx('reload');
+      else if (ev.type === 'KNIFE_SLASH') audio.playSfx('knife_slash');
+      else if (ev.type === 'BOSS_SHIELD_BLOCK') audio.playSfx('ricochet');
+      else if (ev.type === 'BOSS_HIT' || ev.type === 'PYLON_DESTROYED') audio.playSfx('strike');
+      else if (ev.type === 'BOSS_FIRE') audio.playSfx('boss_fire');
+      else if (ev.type === 'BOSS_CHARGE') audio.playSfx('boss_charge');
+      else if (ev.type === 'BOSS_PHASE_SHIFT' || ev.type === 'BOSS_STAGGER' || ev.type === 'BOSS_DEFEATED')
+        audio.playSfx('boss_phase');
       else if (ev.type === 'ALERT_TRIGGERED' || ev.type === 'GBR_ARRIVED') audio.playSfx('alarm');
       else if (ev.type === 'TERMINAL_HACKED' || ev.type === 'DOOR_OPENED' || ev.type === 'OBJECT_INSPECTED')
         audio.playSfx('terminal_ok');
@@ -846,11 +885,16 @@ export function initHotlineKumirController(
 
   const updateUi = (snap: WorldSnapshot, events: WorldEvent[] = []) => {
     renderer.renderSnapshot(snap, events);
+    if (snap.isBossLevel && snap.boss) {
+      audio.setBossPhase(snap.boss.phase);
+    }
     audio.setMood(snap.audioMood);
     audio.setTerminalMuffled(snap.phase === 'TERMINAL_HACK');
     const tension =
-      snap.phase === 'GBR_BREACH_COMBAT'
-        ? 1
+      snap.phase === 'GBR_BREACH_COMBAT' || snap.phase === 'BOSS_COMBAT'
+        ? snap.boss && snap.boss.phase >= 2
+          ? 1
+          : 0.75
         : snap.alarmTriggered && snap.gbrEtaMaxTurns > 0
           ? Math.min(1, Math.max(0, 1 - snap.gbrEtaTurns / snap.gbrEtaMaxTurns))
           : 0;
@@ -901,16 +945,69 @@ export function initHotlineKumirController(
         ALERT_DISPATCH: 'ТРЕВОГА: БРИГАДА В ПУТИ',
         ESCAPE_RACE: 'УХОД ОТ БРИГАДЫ',
         GBR_BREACH_COMBAT: 'БОЙ С БРИГАДОЙ',
+        BOSS_COMBAT: 'БОЙ С БОССОМ',
         EXTRACTION: 'ЭВАКУАЦИЯ',
         MISSION_KO: 'НОКАУТ',
       };
       phaseBadgeEl.textContent = map[snap.phase];
       phaseBadgeEl.className =
-        snap.phase === 'GBR_BREACH_COMBAT' || snap.phase === 'MISSION_KO'
+        snap.phase === 'GBR_BREACH_COMBAT' || snap.phase === 'BOSS_COMBAT' || snap.phase === 'MISSION_KO'
           ? 'px-2 py-0.5 text-xs font-mono font-bold bg-red-600 text-white border border-red-300 rounded-0'
           : snap.alarmTriggered
             ? 'px-2 py-0.5 text-xs font-mono font-bold bg-pink-600 text-white border border-pink-300 rounded-0'
             : 'px-2 py-0.5 text-xs font-mono font-bold bg-cyan-950 text-cyan-300 border border-cyan-500 rounded-0';
+    }
+
+    if (bossBarEl) {
+      if (snap.isBossLevel && snap.boss) {
+        bossBarEl.classList.remove('hidden');
+        const b = snap.boss;
+        if (bossNameEl) bossNameEl.textContent = b.name.toUpperCase();
+        if (bossPhaseEl) bossPhaseEl.textContent = `ФАЗА ${b.phase}/3`;
+        const hpPct = Math.max(0, Math.min(100, Math.round((b.hp / Math.max(1, b.maxHp)) * 100)));
+        if (bossHpFillEl) bossHpFillEl.style.width = `${hpPct}%`;
+        if (bossHpTextEl) bossHpTextEl.textContent = `${b.hp}/${b.maxHp} HP`;
+        if (bossStanceEl) {
+          const stanceText =
+            b.hp <= 0 || b.stance === 'DEFEATED'
+              ? 'ПОВЕРЖЕН ✓'
+              : b.stance === 'STAGGERED'
+                ? 'ОГЛУШЁН — НОЖ (3×)!'
+                : b.stance === 'OVERHEAT'
+                  ? 'ПЕРЕГРЕВ — БЕЙ!'
+                  : b.stance === 'CHARGE_TELEGRAPH'
+                    ? 'ТАРАН — УВОРОТ К КОЛОННЕ!'
+                    : b.shieldActive
+                      ? 'ЩИТ + ЗАЛП'
+                      : 'ЗАЛП (ЩИТ СНЯТ)';
+          bossStanceEl.textContent = stanceText;
+          bossStanceEl.className =
+            b.stance === 'STAGGERED' || b.stance === 'OVERHEAT'
+              ? 'px-2 py-0.5 text-[11px] font-black bg-amber-950 border border-amber-400 text-amber-200 rounded-0'
+              : b.hp <= 0
+                ? 'px-2 py-0.5 text-[11px] font-black bg-emerald-950 border border-emerald-400 text-emerald-300 rounded-0'
+                : 'px-2 py-0.5 text-[11px] font-black bg-slate-900 border border-red-400 text-red-200 rounded-0';
+        }
+        if (ammoBadgeEl) {
+          ammoBadgeEl.textContent = `🔫 ${snap.player.ammo}/${snap.player.maxAmmo}`;
+          ammoBadgeEl.className =
+            snap.player.ammo > 0
+              ? 'px-2 py-0.5 text-[11px] font-bold bg-slate-950 border border-cyan-400 text-cyan-200 rounded-0'
+              : 'px-2 py-0.5 text-[11px] font-bold bg-red-950 border border-red-400 text-red-200 rounded-0';
+        }
+        if (dodgeBadgeEl) {
+          dodgeBadgeEl.textContent =
+            snap.player.dodgeCooldown === 0
+              ? '💨 УВОРОТ: ГОТОВ'
+              : `💨 УВОРОТ: КД ${snap.player.dodgeCooldown}`;
+          dodgeBadgeEl.className =
+            snap.player.dodgeCooldown === 0
+              ? 'px-2 py-0.5 text-[11px] font-bold bg-slate-950 border border-emerald-400 text-emerald-300 rounded-0'
+              : 'px-2 py-0.5 text-[11px] font-bold bg-slate-900 border border-amber-500 text-amber-300 rounded-0';
+        }
+      } else {
+        bossBarEl.classList.add('hidden');
+      }
     }
 
     if (etaTrackerEl && etaTextEl) {
@@ -952,10 +1049,19 @@ export function initHotlineKumirController(
     }
 
     if (statusObjEl) {
-      const hackTxt = snap.hackCompleted ? 'ПК: ВЗЛОМАН ✓' : 'ПК: ЗАКРЫТ';
-      const paintTxt = `УЗЛЫ (*): ${snap.paintedCount}/${snap.requiredPaintCount}`;
-      const exitTxt = snap.exitUnlocked ? `${snap.exitLabel}: ОТКРЫТ` : 'ВЫХОД: ЗАБЛОКИРОВАН';
-      statusObjEl.textContent = `${hackTxt}  |  ${paintTxt}  |  ${exitTxt}`;
+      if (snap.isBossLevel && snap.boss) {
+        const b = snap.boss;
+        const bossTxt =
+          b.hp <= 0 ? 'БОСС: ПОВЕРЖЕН ✓' : `БОСС: ${b.hp}/${b.maxHp} HP (ФАЗА ${b.phase}/3)`;
+        const weaponTxt = `ПАТРОНЫ: ${snap.player.ammo}/${snap.player.maxAmmo}`;
+        const exitTxt = snap.exitUnlocked ? `${snap.exitLabel}: ОТКРЫТ` : 'БОРТ: ЗАБЛОКИРОВАН';
+        statusObjEl.textContent = `${bossTxt}  |  ${weaponTxt}  |  ${exitTxt}`;
+      } else {
+        const hackTxt = snap.hackCompleted ? 'ПК: ВЗЛОМАН ✓' : 'ПК: ЗАКРЫТ';
+        const paintTxt = `УЗЛЫ (*): ${snap.paintedCount}/${snap.requiredPaintCount}`;
+        const exitTxt = snap.exitUnlocked ? `${snap.exitLabel}: ОТКРЫТ` : 'ВЫХОД: ЗАБЛОКИРОВАН';
+        statusObjEl.textContent = `${hackTxt}  |  ${paintTxt}  |  ${exitTxt}`;
+      }
     }
 
     if (missionDescEl) {
@@ -964,21 +1070,33 @@ export function initHotlineKumirController(
 
     if (missionObjectivesEl) {
       missionObjectivesEl.innerHTML = '';
-      const rows: Array<{ done: boolean; text: string; tone?: string }> = [
-        {
-          done: snap.hackCompleted,
-          text: snap.hackCompleted
-            ? `✓ ${snap.terminalTaskLabel}`
-            : `○ ${snap.terminalTaskLabel} («подключиться»)`,
-        },
-        {
-          done: snap.paintedCount >= snap.requiredPaintCount,
-          text:
-            snap.paintedCount >= snap.requiredPaintCount
-              ? `✓ ${snap.relayLabel}: ${snap.paintedCount}/${snap.requiredPaintCount}`
-              : `○ ${snap.relayLabel}: ${snap.paintedCount}/${snap.requiredPaintCount} — «пометить» (${snap.relayPurpose})`,
-        },
-      ];
+      const rows: Array<{ done: boolean; text: string; tone?: string }> = [];
+      if (snap.isBossLevel && snap.boss) {
+        const defeated = snap.boss.hp <= 0;
+        rows.push({
+          done: defeated,
+          text: defeated
+            ? `✓ ${snap.boss.name} повержен`
+            : `○ Победить босса (${snap.boss.hp}/${snap.boss.maxHp} HP, фаза ${snap.boss.phase}/3) — «выстрел», «нож», «уворот»`,
+          tone: 'text-red-300',
+        });
+      } else {
+        rows.push(
+          {
+            done: snap.hackCompleted,
+            text: snap.hackCompleted
+              ? `✓ ${snap.terminalTaskLabel}`
+              : `○ ${snap.terminalTaskLabel} («подключиться»)`,
+          },
+          {
+            done: snap.paintedCount >= snap.requiredPaintCount,
+            text:
+              snap.paintedCount >= snap.requiredPaintCount
+                ? `✓ ${snap.relayLabel}: ${snap.paintedCount}/${snap.requiredPaintCount}`
+                : `○ ${snap.relayLabel}: ${snap.paintedCount}/${snap.requiredPaintCount} — «пометить» (${snap.relayPurpose})`,
+          }
+        );
+      }
       if (snap.interactables.length > 0) {
         const reqDone =
           snap.requiredInteractableCount > 0 &&
@@ -1016,6 +1134,15 @@ export function initHotlineKumirController(
     if (algoAdvisorEl && events.length > 0) {
       const interceptEv = events.find((ev) => ev.type === 'RADIO_INTERCEPT');
       const perkEv = events.find((ev) => ev.type === 'ALGO_PERK');
+      const bossEv = events.find(
+        (ev) =>
+          (ev.type === 'BOSS_PHASE_SHIFT' ||
+            ev.type === 'BOSS_STAGGER' ||
+            ev.type === 'BOSS_DEFEATED' ||
+            ev.type === 'PYLON_DESTROYED' ||
+            ev.type === 'BOSS_SHIELD_BLOCK') &&
+          Boolean(ev.label)
+      );
       const relayEv = events.find((ev) => ev.type === 'TILE_PAINTED' && Boolean(ev.label));
       const timeoutEv = events.find((ev) => ev.type === 'TURN_TIMEOUT');
       if (timeoutEv) {
@@ -1023,6 +1150,15 @@ export function initHotlineKumirController(
       }
       if (interceptEv && interceptEv.label) {
         showAdvisorBanner(interceptEv.label, 'red');
+      } else if (bossEv && bossEv.label) {
+        showAdvisorBanner(
+          bossEv.label,
+          bossEv.type === 'BOSS_DEFEATED' || bossEv.type === 'BOSS_STAGGER' || bossEv.type === 'PYLON_DESTROYED'
+            ? 'emerald'
+            : bossEv.type === 'BOSS_PHASE_SHIFT'
+              ? 'red'
+              : 'amber'
+        );
       } else if (perkEv && perkEv.label) {
         showAdvisorBanner(perkEv.label, 'emerald');
       } else if (relayEv && relayEv.label) {
@@ -1050,7 +1186,7 @@ export function initHotlineKumirController(
     }
 
     if (snap.phase === 'EXTRACTION' && snap.lastResult) {
-      if (snap.lastResult.levelId >= 5) {
+      if (snap.lastResult.levelId >= 6) {
         campaignCompleted = true;
       }
       if (!missionReported) {
@@ -1094,6 +1230,7 @@ export function initHotlineKumirController(
   };
 
   const loadLevel = (levelId: number, mask: MaskId, showBriefing = true, persistChange = true) => {
+    bossCutscene.cancel();
     stopExecutionLoop();
     stopTurnClock();
     currentLevelId = levelId;
@@ -1122,7 +1259,7 @@ export function initHotlineKumirController(
           : lvlDef.briefingAdaptive.afterAlert
         : lvlDef.briefingText;
 
-    if (levelBadgeEl) levelBadgeEl.textContent = `Ур.${lvlDef.id}/5: ${lvlDef.title}`;
+    if (levelBadgeEl) levelBadgeEl.textContent = `Ур.${lvlDef.id}/6: ${lvlDef.title}`;
     if (btnHint) btnHint.textContent = '📻 СОВЕТ 1/3';
     codeEditor.value = lvlDef.starterCode;
     if (algoAdvisorEl) {
@@ -1182,6 +1319,7 @@ export function initHotlineKumirController(
 
     renderPortraits();
     syncCameraButtons();
+    audio.setBossPhase(1);
     audio.syncLevelTrack(levelId);
     updateUi(engine.getSnapshot(), []);
   };
@@ -1264,6 +1402,14 @@ export function initHotlineKumirController(
     });
   };
 
+  const beginMissionPlay = () => {
+    const snap = engine.startMission();
+    startTurnClockLoop();
+    updateUi(snap, []);
+    hooks.onMissionStart?.(currentLevelId, selectedMask);
+    codeEditor.focus();
+  };
+
   // Event wiring
   btnStartMission?.addEventListener('click', () => {
     audio.unlock();
@@ -1271,11 +1417,12 @@ export function initHotlineKumirController(
       briefingOverlay.classList.add('hidden');
       briefingOverlay.classList.remove('flex');
     }
-    const snap = engine.startMission();
-    startTurnClockLoop();
-    updateUi(snap, []);
-    hooks.onMissionStart?.(currentLevelId, selectedMask);
-    codeEditor.focus();
+    if (engine.getSnapshot().isBossLevel) {
+      audio.setMood('SILENT');
+      bossCutscene.play(() => beginMissionPlay());
+      return;
+    }
+    beginMissionPlay();
   });
 
   maskButtons.forEach((btn) => {
@@ -1300,7 +1447,7 @@ export function initHotlineKumirController(
   });
 
   btnNextLevel?.addEventListener('click', () => {
-    const nextLvl = Math.min(5, currentLevelId + 1);
+    const nextLvl = Math.min(6, currentLevelId + 1);
     loadLevel(nextLvl, selectedMask, true);
   });
 
@@ -1625,6 +1772,13 @@ export function initHotlineKumirController(
   }
 
   const globalKeyHandler = (e: KeyboardEvent) => {
+    if (bossCutscene.isPlaying()) {
+      if (e.code === 'Space' || e.key === 'Enter' || e.key === 'Escape') {
+        e.preventDefault();
+        bossCutscene.skip();
+      }
+      return;
+    }
     if (e.key === 'Escape' && isLinuxHelpModalOpen('hk-term-help-overlay')) {
       e.preventDefault();
       closeLinuxHelpModal('hk-term-help-overlay');
@@ -1728,6 +1882,8 @@ export function initHotlineKumirController(
       return res.snapshot;
     },
     getHighlightRects: () => renderer.getHighlightRects(),
+    isCutsceneActive: () => bossCutscene.isPlaying(),
+    skipCutscene: () => bossCutscene.skip(),
     syncFromServer: () => syncFromServer(),
   };
 
@@ -1742,7 +1898,7 @@ export function initHotlineKumirController(
       !snap.alarmTriggered &&
       !snap.hackCompleted &&
       snap.paintedCount === 0;
-    const targetLevel = Math.min(5, Math.max(1, saved.currentLevel || 1));
+    const targetLevel = Math.min(6, Math.max(1, saved.currentLevel || 1));
     const targetMask =
       !initialMaskParam && saved.selectedMask && MASK_INFO[saved.selectedMask]
         ? saved.selectedMask
@@ -1770,6 +1926,7 @@ export function initHotlineKumirController(
   void syncFromServer();
 
   return () => {
+    bossCutscene.dispose();
     stopExecutionLoop();
     stopTurnClock();
     unsubscribeSync?.();

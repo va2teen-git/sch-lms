@@ -51,7 +51,7 @@ export interface FlushResult {
 
 function clampLevel(lvl: number): number {
   if (!Number.isFinite(lvl)) return 1;
-  return Math.min(5, Math.max(1, Math.trunc(lvl)));
+  return Math.min(6, Math.max(1, Math.trunc(lvl)));
 }
 
 function defaultSleep(ms: number): Promise<void> {

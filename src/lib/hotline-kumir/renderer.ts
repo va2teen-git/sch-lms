@@ -12,6 +12,7 @@ import {
   type HoveredObjectInfo,
 } from './object-bounds.ts';
 import type {
+  BossState,
   Direction,
   EnemyState,
   FloorKind,
@@ -81,6 +82,51 @@ interface Shockwave {
   maxLife: number;
 }
 
+interface TracerLine {
+  fromX: number;
+  fromY: number;
+  toX: number;
+  toY: number;
+  color: string;
+  coreColor?: string;
+  glowColor?: string;
+  width: number;
+  life: number;
+  maxLife: number;
+}
+
+interface SlashArc {
+  fromX?: number;
+  fromY?: number;
+  x: number;
+  y: number;
+  dir: Direction;
+  isCrit?: boolean;
+  life: number;
+  maxLife: number;
+}
+
+interface MuzzleFlash {
+  x: number;
+  y: number;
+  dir: Direction;
+  color: string;
+  coreColor: string;
+  radius: number;
+  life: number;
+  maxLife: number;
+}
+
+interface FloatingText {
+  x: number;
+  y: number;
+  text: string;
+  color: string;
+  scale: number;
+  life: number;
+  maxLife: number;
+}
+
 interface ThemePalette {
   label: string;
   wallBase: string;
@@ -133,6 +179,14 @@ const THEME_PALETTES: Record<LevelThemeId, ThemePalette> = {
     wallBevel: 'rgba(254, 205, 211, 0.18)',
     wallEdge: '#FF1E42',
     accent: '#FB7185',
+  },
+  rooftop_boss: {
+    label: 'КРЫША // РАССВЕТ',
+    wallBase: '#1F081D',
+    wallTop: '#3D1036',
+    wallBevel: 'rgba(253, 186, 116, 0.20)',
+    wallEdge: '#FF1E42',
+    accent: '#F59E0B',
   },
 };
 
@@ -224,6 +278,10 @@ export class HotlineCanvasRenderer {
   private moveAnims = new Map<string, MoveAnim>();
   private dashTrails: DashTrail[] = [];
   private throwArcs: ThrowArc[] = [];
+  private tracerLines: TracerLine[] = [];
+  private slashArcs: SlashArc[] = [];
+  private muzzleFlashes: MuzzleFlash[] = [];
+  private floatingTexts: FloatingText[] = [];
   private particles: Particle[] = [];
   private shockwaves: Shockwave[] = [];
   private fxTimerMs = 0;
@@ -576,6 +634,10 @@ export class HotlineCanvasRenderer {
     this.moveAnims.clear();
     this.dashTrails = [];
     this.throwArcs = [];
+    this.tracerLines = [];
+    this.slashArcs = [];
+    this.muzzleFlashes = [];
+    this.floatingTexts = [];
     this.particles = [];
     this.shockwaves = [];
     this.fxTimerMs = 0;
@@ -603,6 +665,10 @@ export class HotlineCanvasRenderer {
       this.moveAnims.size > 0 ||
       this.dashTrails.length > 0 ||
       this.throwArcs.length > 0 ||
+      this.tracerLines.length > 0 ||
+      this.slashArcs.length > 0 ||
+      this.muzzleFlashes.length > 0 ||
+      this.floatingTexts.length > 0 ||
       this.particles.length > 0 ||
       this.shockwaves.length > 0 ||
       this.fxTimerMs > 0 ||
@@ -727,6 +793,277 @@ export class HotlineCanvasRenderer {
         }
       } else if (ev.type === 'ALERT_TRIGGERED') {
         this.triggerFx('ALARM_PULSE', MAX_FX_MS, 5.5);
+      } else if (
+        ev.type === 'PLAYER_DODGE' &&
+        ev.fromX !== undefined &&
+        ev.fromY !== undefined &&
+        ev.x !== undefined &&
+        ev.y !== undefined
+      ) {
+        this.moveAnims.set('player', {
+          fromX: ev.fromX,
+          fromY: ev.fromY,
+          toX: ev.x,
+          toY: ev.y,
+          elapsed: 0,
+          duration: 130,
+        });
+        this.dashTrails.push({
+          fromX: ev.fromX,
+          fromY: ev.fromY,
+          toX: ev.x,
+          toY: ev.y,
+          mask: snap.mask,
+          facing: ev.dir || snap.player.facing,
+          life: 250,
+          maxLife: 250,
+        });
+        this.spawnBurst(ev.x, ev.y, ['#22D3EE', '#F8FAFC'], 12, 240);
+        this.shockwaves.push({
+          x: ev.x,
+          y: ev.y,
+          maxR: TILE_PX * 0.85,
+          color: '#67E8F9',
+          life: 220,
+          maxLife: 220,
+        });
+        this.floatingTexts.push({
+          x: ev.x,
+          y: ev.y,
+          text: 'УВОРОТ!',
+          color: '#67E8F9',
+          scale: 0.95,
+          life: 300,
+          maxLife: 300,
+        });
+      } else if (ev.type === 'PLAYER_RELOAD' && ev.x !== undefined && ev.y !== undefined) {
+        this.shockwaves.push({
+          x: ev.x,
+          y: ev.y,
+          maxR: TILE_PX * 0.95,
+          color: '#22D3EE',
+          life: 260,
+          maxLife: 260,
+        });
+        this.spawnBurst(ev.x, ev.y, ['#22D3EE', '#F8FAFC'], 10, 220);
+        this.floatingTexts.push({
+          x: ev.x,
+          y: ev.y,
+          text: '⚡ 4/4',
+          color: '#22D3EE',
+          scale: 1.0,
+          life: 340,
+          maxLife: 340,
+        });
+      } else if (
+        ev.type === 'PLAYER_SHOT' &&
+        ev.fromX !== undefined &&
+        ev.fromY !== undefined &&
+        ev.x !== undefined &&
+        ev.y !== undefined
+      ) {
+        const shotDir = ev.dir || snap.player.facing;
+        this.muzzleFlashes.push({
+          x: ev.fromX,
+          y: ev.fromY,
+          dir: shotDir,
+          color: '#00F0FF',
+          coreColor: '#FFFFFF',
+          radius: 26,
+          life: 170,
+          maxLife: 170,
+        });
+        this.tracerLines.push({
+          fromX: ev.fromX,
+          fromY: ev.fromY,
+          toX: ev.x,
+          toY: ev.y,
+          color: '#00F0FF',
+          coreColor: '#FFFFFF',
+          glowColor: '#06B6D4',
+          width: 5.5,
+          life: 280,
+          maxLife: 280,
+        });
+        this.shockwaves.push({
+          x: ev.x,
+          y: ev.y,
+          maxR: 28,
+          color: '#00F0FF',
+          life: 220,
+          maxLife: 220,
+        });
+        this.spawnBurst(ev.x, ev.y, ['#00F0FF', '#FFFFFF', '#67E8F9'], 14, 260);
+        this.triggerFx('SHAKE', 100, 2.0);
+      } else if (ev.type === 'KNIFE_SLASH' && ev.x !== undefined && ev.y !== undefined) {
+        const isCrit = events.some((e) => e.type === 'BOSS_HIT' && (e.damage ?? 0) >= 2);
+        this.slashArcs.push({
+          fromX: ev.fromX,
+          fromY: ev.fromY,
+          x: ev.x,
+          y: ev.y,
+          dir: ev.dir || snap.player.facing,
+          isCrit,
+          life: 260,
+          maxLife: 260,
+        });
+        this.spawnBurst(ev.x, ev.y, ['#FACC15', '#FFFFFF', '#38BDF8'], 16, 260);
+        this.triggerFx('SHAKE', 120, 2.4);
+      } else if (ev.type === 'BOSS_SHIELD_BLOCK' && ev.x !== undefined && ev.y !== undefined) {
+        this.shockwaves.push({
+          x: ev.x,
+          y: ev.y,
+          maxR: TILE_PX * 1.45,
+          color: '#38BDF8',
+          life: 280,
+          maxLife: 280,
+        });
+        const dx = snap.player.x - ev.x;
+        const dy = snap.player.y - ev.y;
+        const len = Math.hypot(dx, dy) || 1;
+        const nx = dx / len;
+        const ny = dy / len;
+        const cosA = Math.cos(0.85);
+        const sinA = Math.sin(0.85);
+        const rx = nx * cosA - ny * sinA;
+        const ry = nx * sinA + ny * cosA;
+        this.tracerLines.push({
+          fromX: ev.x,
+          fromY: ev.y,
+          toX: ev.x + rx * 2.2,
+          toY: ev.y + ry * 2.2,
+          color: '#38BDF8',
+          coreColor: '#FFFFFF',
+          glowColor: '#7DD3FC',
+          width: 4.5,
+          life: 260,
+          maxLife: 260,
+        });
+        this.spawnBurst(ev.x, ev.y, ['#38BDF8', '#FFFFFF', '#7DD3FC'], 16, 260);
+        this.floatingTexts.push({
+          x: ev.x,
+          y: ev.y,
+          text: 'РИКОШЕТ!',
+          color: '#38BDF8',
+          scale: 1.05,
+          life: 360,
+          maxLife: 360,
+        });
+      } else if (ev.type === 'BOSS_HIT' && ev.x !== undefined && ev.y !== undefined) {
+        const dmg = ev.damage ?? 1;
+        this.triggerFx('SHAKE', 200, dmg >= 2 ? 5.0 : 3.5);
+        this.shockwaves.push({
+          x: ev.x,
+          y: ev.y,
+          maxR: TILE_PX * (dmg >= 2 ? 1.6 : 1.15),
+          color: dmg >= 2 ? '#FACC15' : '#FF1E42',
+          life: 260,
+          maxLife: 260,
+        });
+        this.spawnBurst(ev.x, ev.y, ['#FACC15', '#FF1E42', '#FFFFFF'], 18, 290);
+        this.floatingTexts.push({
+          x: ev.x,
+          y: ev.y,
+          text: dmg >= 3 ? '-3 КРИТ!' : dmg === 2 ? '-2 УРОН!' : '-1',
+          color: dmg >= 3 ? '#FACC15' : dmg === 2 ? '#FB923C' : '#FDE047',
+          scale: dmg >= 3 ? 1.25 : dmg === 2 ? 1.15 : 1.05,
+          life: dmg >= 3 ? 380 : dmg === 2 ? 360 : 340,
+          maxLife: dmg >= 3 ? 380 : dmg === 2 ? 360 : 340,
+        });
+      } else if (
+        ev.type === 'BOSS_FIRE' &&
+        ev.fromX !== undefined &&
+        ev.fromY !== undefined &&
+        ev.x !== undefined &&
+        ev.y !== undefined
+      ) {
+        const beamList =
+          ev.beams && ev.beams.length > 0
+            ? ev.beams
+            : [{ fromX: ev.fromX, fromY: ev.fromY, x: ev.x, y: ev.y, kind: 'FIRE' as const }];
+        for (const beam of beamList) {
+          const isTurret = beam.kind === 'TURRET';
+          this.tracerLines.push({
+            fromX: beam.fromX,
+            fromY: beam.fromY,
+            toX: beam.x,
+            toY: beam.y,
+            color: isTurret ? '#F59E0B' : '#FF1E42',
+            coreColor: isTurret ? '#FFFFFF' : '#FEF08A',
+            glowColor: isTurret ? '#FBBF24' : '#F97316',
+            width: isTurret ? 4.5 : 6.0,
+            life: isTurret ? 260 : 280,
+            maxLife: isTurret ? 260 : 280,
+          });
+          this.spawnBurst(beam.x, beam.y, isTurret ? ['#F59E0B', '#FFFFFF'] : ['#FF1E42', '#FEF08A'], 8, 220);
+        }
+        this.muzzleFlashes.push({
+          x: ev.fromX,
+          y: ev.fromY,
+          dir: ev.dir || 'S',
+          color: '#FF1E42',
+          coreColor: '#FEF08A',
+          radius: 34,
+          life: 190,
+          maxLife: 190,
+        });
+        this.triggerFx('SHAKE', 140, 3.0);
+      } else if (ev.type === 'BOSS_CHARGE') {
+        this.triggerFx('SHAKE', 240, 4.5);
+        if (ev.x !== undefined && ev.y !== undefined) {
+          this.spawnBurst(ev.x, ev.y, ['#FF1E42', '#F59E0B'], 12, 260);
+        }
+      } else if (
+        (ev.type === 'BOSS_STAGGER' || ev.type === 'BOSS_PHASE_SHIFT' || ev.type === 'BOSS_DEFEATED') &&
+        ev.x !== undefined &&
+        ev.y !== undefined
+      ) {
+        this.triggerFx('SHAKE', 320, 5.5);
+        this.shockwaves.push({
+          x: ev.x,
+          y: ev.y,
+          maxR: TILE_PX * 2.2,
+          color: ev.type === 'BOSS_STAGGER' ? '#FACC15' : '#FF1E42',
+          life: 360,
+          maxLife: 360,
+        });
+        this.spawnBurst(ev.x, ev.y, ['#FACC15', '#FF1E42', '#F8FAFC'], 18, 360);
+        if (ev.type === 'BOSS_STAGGER') {
+          this.floatingTexts.push({
+            x: ev.x,
+            y: ev.y,
+            text: 'ОГЛУШЁН!',
+            color: '#FACC15',
+            scale: 1.15,
+            life: 380,
+            maxLife: 380,
+          });
+        } else if (ev.type === 'BOSS_PHASE_SHIFT') {
+          const phaseNum = snap.boss?.phase ?? 2;
+          this.floatingTexts.push({
+            x: ev.x,
+            y: ev.y,
+            text: `ФАЗА ${phaseNum}!`,
+            color: '#FF1E42',
+            scale: 1.2,
+            life: 380,
+            maxLife: 380,
+          });
+        }
+      } else if ((ev.type === 'PYLON_DESTROYED' || ev.type === 'COVER_DESTROYED') && ev.x !== undefined && ev.y !== undefined) {
+        this.triggerFx('SHAKE', 220, 4.0);
+        this.spawnBurst(ev.x, ev.y, ['#A855F7', '#F59E0B', '#F8FAFC'], 14, 280);
+        if (ev.type === 'PYLON_DESTROYED') {
+          this.floatingTexts.push({
+            x: ev.x,
+            y: ev.y,
+            text: 'ЩИТ СНЯТ!',
+            color: '#E879F9',
+            scale: 1.1,
+            life: 380,
+            maxLife: 380,
+          });
+        }
       } else if (ev.type === 'GBR_ARRIVED') {
         this.triggerFx('ALARM_PULSE', MAX_FX_MS, 5.5);
         this.shockwaves.push({
@@ -814,6 +1151,22 @@ export class HotlineCanvasRenderer {
       this.throwArcs = this.throwArcs.filter((a) => {
         a.life -= dt;
         return a.life > 0;
+      });
+      this.tracerLines = this.tracerLines.filter((tr) => {
+        tr.life -= dt;
+        return tr.life > 0;
+      });
+      this.slashArcs = this.slashArcs.filter((sl) => {
+        sl.life -= dt;
+        return sl.life > 0;
+      });
+      this.muzzleFlashes = this.muzzleFlashes.filter((mf) => {
+        mf.life -= dt;
+        return mf.life > 0;
+      });
+      this.floatingTexts = this.floatingTexts.filter((ft) => {
+        ft.life -= dt;
+        return ft.life > 0;
       });
       this.shockwaves = this.shockwaves.filter((s) => {
         s.life -= dt;
@@ -1352,11 +1705,13 @@ export class HotlineCanvasRenderer {
     this.camera.applyTransform(ctx, this.dpr);
     ctx.imageSmoothingEnabled = false;
 
+    let shakeDx = 0;
+    let shakeDy = 0;
     if (this.fxTimerMs > 0 && this.shakeIntensity > 0) {
       const ratio = this.fxTimerMs / MAX_FX_MS;
-      const dx = Math.sin(this.fxTimerMs * 0.45) * this.shakeIntensity * ratio;
-      const dy = Math.cos(this.fxTimerMs * 0.6) * this.shakeIntensity * ratio;
-      ctx.translate(dx, dy);
+      shakeDx = Math.sin(this.fxTimerMs * 0.45) * this.shakeIntensity * ratio;
+      shakeDy = Math.cos(this.fxTimerMs * 0.6) * this.shakeIntensity * ratio;
+      ctx.translate(shakeDx, shakeDy);
     }
 
     // L0: Static World Backdrop (Exterior + Floors + Thin Walls/Windows + Furniture)
@@ -1379,6 +1734,9 @@ export class HotlineCanvasRenderer {
     for (const enemy of snap.enemies) {
       this.drawEnemy(ctx, enemy);
     }
+    if (snap.boss) {
+      this.drawBoss(ctx, snap.boss);
+    }
     this.drawPlayer(ctx, snap);
 
     // L4: Overhead Trees & Streetlamps (translucent if player passes underneath)
@@ -1394,6 +1752,13 @@ export class HotlineCanvasRenderer {
       ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
       ctx.drawImage(this.lightCanvas, 0, 0, viewW, viewH);
     }
+
+    // L5b2: Luminous Combat FX & Floating Damage Callouts ABOVE Night Lightmap
+    this.camera.applyTransform(ctx, this.dpr);
+    if (shakeDx !== 0 || shakeDy !== 0) {
+      ctx.translate(shakeDx, shakeDy);
+    }
+    this.drawCombatFxOverlay(ctx);
 
     // L5c: Post-FX (Alarm vignette, Glitch slices, Scanlines) + L6 Tactical Minimap
     ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
@@ -1890,6 +2255,87 @@ export class HotlineCanvasRenderer {
         ctx.setLineDash([]);
       }
     }
+
+    if (snap.boss) {
+      this.drawBossInfrastructureAndTelegraphs(ctx, snap.boss);
+    }
+  }
+
+  private drawBossInfrastructureAndTelegraphs(ctx: CanvasRenderingContext2D, boss: BossState): void {
+    // Energy Pylons (P)
+    for (const p of boss.pylons) {
+      const px = p.x * TILE_PX;
+      const py = p.y * TILE_PX;
+      const cx = px + TILE_PX / 2;
+      const cy = py + TILE_PX / 2;
+
+      ctx.save();
+      ctx.fillStyle = p.active ? '#2E1065' : '#0F172A';
+      ctx.fillRect(px + 8, py + 8, TILE_PX - 16, TILE_PX - 16);
+      ctx.strokeStyle = p.active ? '#C084FC' : '#475569';
+      ctx.lineWidth = p.active ? 2.2 : 1.2;
+      ctx.strokeRect(px + 8, py + 8, TILE_PX - 16, TILE_PX - 16);
+
+      ctx.fillStyle = p.active ? '#E879F9' : '#64748B';
+      ctx.beginPath();
+      ctx.arc(cx, cy, p.active ? 7 : 4, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = p.active ? '#F5D0FE' : '#94A3B8';
+      ctx.font = 'bold 9px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(p.active ? 'P' : 'OFF', cx, py + TILE_PX - 4);
+      ctx.restore();
+    }
+
+    // Wall Turrets (U)
+    for (const t of boss.turrets) {
+      const cx = t.x * TILE_PX + TILE_PX / 2;
+      const cy = t.y * TILE_PX + TILE_PX / 2;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.fillStyle = '#0F172A';
+      ctx.beginPath();
+      ctx.arc(0, 0, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = t.active ? '#F43F5E' : '#475569';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.fillStyle = t.active ? '#334155' : '#1E293B';
+      ctx.fillRect(-4, 0, 8, 13);
+      ctx.fillStyle = t.active ? '#FF1E42' : '#64748B';
+      ctx.beginPath();
+      ctx.arc(0, 10, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // Boss & Turret Telegraph Cells
+    for (const cell of boss.telegraphCells) {
+      const px = cell.x * TILE_PX;
+      const py = cell.y * TILE_PX;
+      if (cell.kind === 'CHARGE') {
+        ctx.fillStyle = 'rgba(249, 115, 22, 0.28)';
+        ctx.fillRect(px + 2, py + 2, TILE_PX - 4, TILE_PX - 4);
+        ctx.strokeStyle = '#FB923C';
+        ctx.lineWidth = 2;
+        ctx.strokeRect(px + 2, py + 2, TILE_PX - 4, TILE_PX - 4);
+      } else if (cell.kind === 'TURRET') {
+        ctx.fillStyle = 'rgba(239, 68, 68, 0.20)';
+        ctx.fillRect(px + 4, py + 4, TILE_PX - 8, TILE_PX - 8);
+        ctx.strokeStyle = '#F43F5E';
+        ctx.lineWidth = 1.6;
+        ctx.setLineDash([5, 3]);
+        ctx.strokeRect(px + 4, py + 4, TILE_PX - 8, TILE_PX - 8);
+        ctx.setLineDash([]);
+      } else {
+        ctx.fillStyle = 'rgba(255, 30, 66, 0.22)';
+        ctx.fillRect(px + 3, py + 3, TILE_PX - 6, TILE_PX - 6);
+        ctx.strokeStyle = 'rgba(255, 30, 66, 0.85)';
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(px + 3, py + 3, TILE_PX - 6, TILE_PX - 6);
+      }
+    }
   }
 
   private drawGbrStreetPresence(
@@ -2047,7 +2493,68 @@ export class HotlineCanvasRenderer {
       crouched: snap.player.crouched,
       strideFrame: pos.strideFrame,
     });
+    if (snap.player.weaponsEnabled) {
+      ctx.fillStyle = '#00F0FF';
+      ctx.fillRect(10, 3, 9, 3);
+      ctx.fillStyle = '#E2E8F0';
+      ctx.fillRect(8, -7, 8, 2);
+    }
     ctx.restore();
+  }
+
+  private drawBoss(ctx: CanvasRenderingContext2D, boss: BossState): void {
+    const cx = boss.x * TILE_PX + TILE_PX / 2;
+    const cy = boss.y * TILE_PX + TILE_PX / 2;
+    const isDown = boss.hp <= 0 || boss.stance === 'DEFEATED';
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(dirToAngle(boss.facing) + (isDown ? 0.65 : 0));
+    ctx.scale(1.28, 1.28);
+    this.drawCharacterSprite(ctx, 'gbr_bear', {
+      shielded: boss.shieldActive && !isDown && boss.stance !== 'OVERHEAT' && boss.stance !== 'STAGGERED',
+      downed: isDown,
+      strideFrame: 0,
+      alpha: isDown ? 0.55 : 1,
+    });
+    ctx.restore();
+
+    if (isDown) {
+      ctx.fillStyle = '#10B981';
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('ПОВЕРЖЕН', cx, cy - 24);
+      return;
+    }
+
+    if (boss.stance === 'OVERHEAT') {
+      ctx.strokeStyle = '#F59E0B';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 24, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = '#FCD34D';
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('ПЕРЕГРЕВ!', cx, cy - 26);
+    } else if (boss.stance === 'STAGGERED') {
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 2.6;
+      ctx.setLineDash([4, 3]);
+      ctx.beginPath();
+      ctx.arc(cx, cy, 25, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.fillStyle = '#FEF08A';
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('ОГЛУШЁН!', cx, cy - 26);
+    } else if (boss.stance === 'CHARGE_TELEGRAPH') {
+      ctx.fillStyle = '#FB923C';
+      ctx.font = 'bold 10px monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText('ТАРАН!', cx, cy - 26);
+    }
   }
 
   private drawEnemy(ctx: CanvasRenderingContext2D, enemy: EnemyState): void {
@@ -2121,28 +2628,200 @@ export class HotlineCanvasRenderer {
       ctx.arc(cx, cy, 4.5, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  private drawCombatFxOverlay(ctx: CanvasRenderingContext2D): void {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    ctx.lineCap = 'round';
 
     for (const sw of this.shockwaves) {
       const progress = 1 - sw.life / sw.maxLife;
+      const alpha = Math.max(0, 1 - progress);
       const cx = sw.x * TILE_PX + TILE_PX / 2;
       const cy = sw.y * TILE_PX + TILE_PX / 2;
-      ctx.save();
-      ctx.globalAlpha = Math.max(0, 1 - progress);
+      const r = 6 + sw.maxR * progress;
+      const lw = 2.6 * (1 - progress * 0.45);
+
+      ctx.globalAlpha = alpha * 0.35;
       ctx.strokeStyle = sw.color;
-      ctx.lineWidth = 2.6 * (1 - progress * 0.5);
+      ctx.lineWidth = lw * 2.8;
       ctx.beginPath();
-      ctx.arc(cx, cy, 6 + sw.maxR * progress, 0, Math.PI * 2);
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
       ctx.stroke();
+
+      ctx.globalAlpha = alpha;
+      ctx.lineWidth = lw * 1.3;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    for (const tr of this.tracerLines) {
+      const alpha = Math.max(0, tr.life / tr.maxLife);
+      const progress = 1 - alpha;
+      const x0 = tr.fromX * TILE_PX + TILE_PX / 2;
+      const y0 = tr.fromY * TILE_PX + TILE_PX / 2;
+      const x1 = tr.toX * TILE_PX + TILE_PX / 2;
+      const y1 = tr.toY * TILE_PX + TILE_PX / 2;
+
+      ctx.globalAlpha = alpha * 0.36;
+      ctx.strokeStyle = tr.glowColor || tr.color;
+      ctx.lineWidth = tr.width * 3.2;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+
+      ctx.globalAlpha = alpha * 0.95;
+      ctx.strokeStyle = tr.color;
+      ctx.lineWidth = tr.width * 1.25;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = tr.coreColor || '#FFFFFF';
+      ctx.lineWidth = Math.max(2, tr.width * 0.45);
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+
+      const headT = Math.min(1, progress * 1.8);
+      const hx = x0 + (x1 - x0) * headT;
+      const hy = y0 + (y1 - y0) * headT;
+      const headR = tr.width * 2.4;
+      const grad = ctx.createRadialGradient(hx, hy, 0, hx, hy, headR);
+      grad.addColorStop(0, tr.coreColor || '#FFFFFF');
+      grad.addColorStop(0.45, tr.color);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(hx, hy, headR, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    for (const mf of this.muzzleFlashes) {
+      const alpha = Math.max(0, mf.life / mf.maxLife);
+      const angle = dirToAngle(mf.dir);
+      const fx = mf.x * TILE_PX + TILE_PX / 2 + Math.cos(angle) * 14;
+      const fy = mf.y * TILE_PX + TILE_PX / 2 + Math.sin(angle) * 14;
+      const r = mf.radius * (0.65 + 0.45 * alpha);
+
+      ctx.save();
+      ctx.translate(fx, fy);
+      ctx.rotate(angle);
+
+      const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, r);
+      grad.addColorStop(0, mf.coreColor);
+      grad.addColorStop(0.35, mf.color);
+      grad.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = mf.coreColor;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.moveTo(-r * 0.45, 0);
+      ctx.lineTo(r * 1.15, 0);
+      ctx.moveTo(0, -r * 0.75);
+      ctx.lineTo(0, r * 0.75);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    for (const sl of this.slashArcs) {
+      const alpha = Math.max(0, sl.life / sl.maxLife);
+      const progress = 1 - alpha;
+      const baseX = sl.fromX !== undefined ? ((sl.fromX + sl.x) * 0.5) * TILE_PX + TILE_PX / 2 : sl.x * TILE_PX + TILE_PX / 2;
+      const baseY = sl.fromY !== undefined ? ((sl.fromY + sl.y) * 0.5) * TILE_PX + TILE_PX / 2 : sl.y * TILE_PX + TILE_PX / 2;
+      const angle = dirToAngle(sl.dir);
+      const cx = baseX + Math.cos(angle) * 8;
+      const cy = baseY + Math.sin(angle) * 8;
+      const sweepStart = -1.15 + progress * 0.35;
+      const sweepEnd = 1.15 + progress * 0.25;
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(angle);
+
+      // Outer golden/crimson glow
+      ctx.globalAlpha = alpha * 0.45;
+      ctx.strokeStyle = sl.isCrit ? '#FF1E42' : '#F59E0B';
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.arc(0, 0, 34, sweepStart, sweepEnd);
+      ctx.stroke();
+
+      // Main crescent blade
+      ctx.globalAlpha = alpha * 0.95;
+      ctx.strokeStyle = '#FACC15';
+      ctx.lineWidth = 6.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, 34, sweepStart, sweepEnd);
+      ctx.stroke();
+
+      // Razor white edge
+      ctx.globalAlpha = alpha;
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 34, sweepStart + 0.1, sweepEnd - 0.1);
+      ctx.stroke();
+
+      // Counter-sweep cyan glint
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.strokeStyle = '#38BDF8';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 24, sweepStart + 0.15, sweepEnd - 0.15);
+      ctx.stroke();
+
       ctx.restore();
     }
 
     for (const pt of this.particles) {
+      const alpha = Math.max(0, pt.life / pt.maxLife);
       ctx.save();
-      ctx.globalAlpha = Math.max(0, pt.life / pt.maxLife);
+      ctx.globalAlpha = alpha;
       ctx.translate(pt.x, pt.y);
       ctx.rotate(pt.rot);
       ctx.fillStyle = pt.color;
-      ctx.fillRect(-pt.size / 2, -pt.size / 2, pt.size, pt.size);
+      ctx.fillRect(-pt.size * 0.85, -pt.size * 0.35, pt.size * 1.7, pt.size * 0.7);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(-pt.size * 0.35, -pt.size * 0.2, pt.size * 0.7, pt.size * 0.4);
+      ctx.restore();
+    }
+
+    ctx.restore();
+
+    // Floating combat callouts in standard source-over for crisp dark outline
+    if (this.floatingTexts.length > 0) {
+      ctx.save();
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.lineJoin = 'round';
+      for (const ft of this.floatingTexts) {
+        const alpha = Math.max(0, ft.life / ft.maxLife);
+        const progress = 1 - alpha;
+        const tx = ft.x * TILE_PX + TILE_PX / 2;
+        const ty = ft.y * TILE_PX + TILE_PX / 2 - 14 - 26 * progress;
+        const pxSize = Math.round(13 * ft.scale);
+        ctx.globalAlpha = Math.min(1, alpha * 1.25);
+        ctx.font = `bold ${pxSize}px monospace`;
+        ctx.strokeStyle = '#070312';
+        ctx.lineWidth = 4;
+        ctx.strokeText(ft.text, tx, ty);
+        ctx.fillStyle = ft.color;
+        ctx.fillText(ft.text, tx, ty);
+      }
       ctx.restore();
     }
   }
@@ -2212,6 +2891,11 @@ export class HotlineCanvasRenderer {
       if (e.status === 'offline') continue;
       ctx.fillStyle = e.isGbr ? '#FF1E42' : '#FACC15';
       ctx.fillRect(mx + e.x * cell, my + e.y * cell, cell, cell);
+    }
+
+    if (snap.boss && snap.boss.hp > 0) {
+      ctx.fillStyle = '#FF1E42';
+      ctx.fillRect(mx + snap.boss.x * cell - 1, my + snap.boss.y * cell - 1, cell + 2, cell + 2);
     }
 
     if (snap.alarmTriggered || snap.gbrSpawned) {

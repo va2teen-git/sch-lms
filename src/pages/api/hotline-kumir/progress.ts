@@ -2,6 +2,7 @@ import type { APIRoute } from 'astro';
 import Database from 'better-sqlite3';
 import path from 'path';
 import {
+  TOTAL_CAMPAIGN_LEVELS,
   ensureHotlineKumirProgressSchema,
   getStudentHotlineProgress,
   upsertHotlineKumirProgress,
@@ -83,11 +84,14 @@ export const POST: APIRoute = async ({ request }) => {
     className = String(body.className || body.student_class || '').trim();
     levelId = parseInt(String(body.levelId || body.level || ''), 10);
 
-    if (!firstName || !lastName || !className || isNaN(levelId) || levelId < 1 || levelId > 5) {
-      return new Response(JSON.stringify({ success: false, error: 'Invalid student or levelId (1..5)' }), {
-        status: 400,
-        headers: NO_CACHE_HEADERS,
-      });
+    if (!firstName || !lastName || !className || isNaN(levelId) || levelId < 1 || levelId > TOTAL_CAMPAIGN_LEVELS) {
+      return new Response(
+        JSON.stringify({ success: false, error: `Invalid student or levelId (1..${TOTAL_CAMPAIGN_LEVELS})` }),
+        {
+          status: 400,
+          headers: NO_CACHE_HEADERS,
+        }
+      );
     }
 
     const gradeRaw = String(body.grade || 'C').toUpperCase();

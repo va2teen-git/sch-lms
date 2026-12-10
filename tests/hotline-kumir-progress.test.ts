@@ -80,6 +80,24 @@ test('SQLite progress: sequential progression, case/yo-insensitive and swapped F
   const after4 = upsertHotlineKumirProgress(db, makeRecord('загребнев', 'артем', '11-класс_углубленный', 4));
   assert.equal(after4.completedCount, 4);
   assert.equal(after4.currentLevel, 5);
+  assert.equal(after4.campaignCompleted, false);
+
+  // Level 6 is locked until Level 5 is completed
+  assert.throws(
+    () => upsertHotlineKumirProgress(db, makeRecord('Артём', 'Загребнев', '11-класс_углубленный', 6)),
+    (err: Error & { currentLevel?: number }) => err.message === 'LEVEL_LOCKED' && err.currentLevel === 5
+  );
+
+  // Completing Level 5 unlocks Level 6; completing Level 6 finishes the 6-level campaign
+  const after5 = upsertHotlineKumirProgress(db, makeRecord('Артём', 'Загребнев', '11-класс_углубленный', 5));
+  assert.equal(after5.completedCount, 5);
+  assert.equal(after5.currentLevel, 6);
+  assert.equal(after5.campaignCompleted, false);
+
+  const after6 = upsertHotlineKumirProgress(db, makeRecord('Артём', 'Загребнев', '11-класс_углубленный', 6));
+  assert.equal(after6.completedCount, 6);
+  assert.equal(after6.currentLevel, 6);
+  assert.equal(after6.campaignCompleted, true);
 
   const distinctIdentities = db
     .prepare('SELECT DISTINCT first_name, last_name FROM hotline_kumir_progress')
@@ -117,9 +135,9 @@ test('HotlineProgressSync: queues offline completions, flushes in order on recov
       return new Response(
         JSON.stringify({
           success: true,
-          currentLevel: Math.min(5, body.levelId + 1),
+          currentLevel: Math.min(6, body.levelId + 1),
           completedCount: body.levelId,
-          campaignCompleted: body.levelId >= 5,
+          campaignCompleted: body.levelId >= 6,
           selectedMask: body.maskId,
         }),
         { status: 200, headers: { 'Content-Type': 'application/json' } }
@@ -143,7 +161,7 @@ test('HotlineProgressSync: queues offline completions, flushes in order on recov
           headers: { 'Content-Type': 'application/json' },
         });
       }
-      const nextLvl = postedLevels.length > 0 ? Math.min(5, Math.max(...postedLevels) + 1) : 3;
+      const nextLvl = postedLevels.length > 0 ? Math.min(6, Math.max(...postedLevels) + 1) : 3;
       return new Response(
         JSON.stringify({
           success: true,

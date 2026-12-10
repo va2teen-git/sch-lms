@@ -86,7 +86,7 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     await expect(page.locator('#hk-level-select')).toHaveCount(0);
     await expect(page.locator('header #hk-level-badge')).toHaveCount(0);
     await expect(page.locator('#hk-mission-panel #hk-level-badge')).toBeVisible();
-    await expect(page.locator('#hk-mission-panel #hk-level-badge')).toContainText('Ур.1/5');
+    await expect(page.locator('#hk-mission-panel #hk-level-badge')).toContainText('Ур.1/6');
     await expect(page.locator('#hk-mission-desc')).toContainText('Старший');
     await expect(page.locator('#hk-mission-desc')).toContainText('Красный Синдикат');
     const missionDescText = await page.locator('#hk-mission-desc').innerText();
@@ -179,7 +179,8 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     await expect(page.locator('#hk-help-overlay')).toBeVisible();
     await expect(page.locator('#hk-help-content')).toContainText('1. Движение и тактика');
     await expect(page.locator('#hk-help-content')).toContainText('2. Объекты и интерьер');
-    await expect(page.locator('#hk-help-content')).toContainText('4. Датчики (условия)');
+    await expect(page.locator('#hk-help-content')).toContainText('4. Арсенал штурма крыши');
+    await expect(page.locator('#hk-help-content')).toContainText('5. Датчики (условия)');
     await expect(page.locator('#hk-help-content')).toContainText('бригада в здании');
     const helpModalText = await page.locator('#hk-help-content').innerText();
     expect(helpModalText).not.toMatch(/куратор|гбр/i);
@@ -282,7 +283,7 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     expect(loopErr).toContain('зацикливание');
   });
 
-  test('3. Lesson header entry left of Logo-Storm, removed from /courses, sequential 5-level playthrough with SQLite progress', async ({ page }) => {
+  test('3. Lesson header entry left of Logo-Storm, removed from /courses, sequential 6-level playthrough with SQLite progress', async ({ page }) => {
     await setupStudentSession(page);
     await page.setViewportSize({ width: 1366, height: 768 });
 
@@ -309,8 +310,8 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     await page.waitForURL(/\/games\/hotline-kumir\?returnTo=/);
     await expect(page.locator('#hk-back-link')).toHaveAttribute('href', '/lesson/8-класс/7');
 
-    // Trying to skip to ?level=5 must still load level 1
-    await page.goto('/games/hotline-kumir?level=5&seed=42&fastAnim=1&mute=1&skipBriefing=1');
+    // Trying to skip to ?level=6 must still load level 1
+    await page.goto('/games/hotline-kumir?level=6&seed=42&fastAnim=1&mute=1&skipBriefing=1');
     await expect.poll(() => page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getState().levelId)).toBe(1);
 
     // Level 1
@@ -342,7 +343,7 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     });
     await page.goto('/games/hotline-kumir?seed=42&fastAnim=1&mute=1&skipBriefing=1');
     await expect.poll(() => page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getState().levelId)).toBe(2);
-    await expect(page.locator('#hk-level-badge')).toContainText('Ур.2/5');
+    await expect(page.locator('#hk-level-badge')).toContainText('Ур.2/6');
     await expect(page.locator('#hk-radio-budget')).toContainText('ЭФИР: 0/6');
     await expect(page.locator('#hk-mission-objectives')).toContainText('Заказ Старшего');
 
@@ -426,6 +427,160 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     await expect(page.locator('#hk-result-overlay')).toBeVisible();
     await tel5Promise;
 
+    // Level 6: Rooftop Boss Fight (Dark Souls intro cutscene -> mandatory loops + branches, 3 phases)
+    await page.locator('#hk-btn-next-level').click();
+    await expect(page.locator('#hk-briefing-title')).toContainText('КРЫША СИНДИКАТА');
+    await page.locator('#hk-btn-start-mission').click();
+
+    // Verify Dark Souls boss intro cutscene appears with subtitle & skip button, then transitions cleanly into combat
+    await expect(page.locator('#hk-boss-cutscene')).toBeVisible();
+    await expect(page.locator('#hk-cutscene-canvas')).toBeVisible();
+    await expect(page.locator('#hk-boss-cutscene')).toContainText(/(05:05|Никто не уходит|Активирую|ЖЕЛЕЗНЫЙ АРХИТЕКТОР)/);
+    const cutscenePlaying = await page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.isCutsceneActive());
+    expect(cutscenePlaying).toBe(true);
+    await page.locator('#hk-cutscene-skip').click();
+    await expect(page.locator('#hk-boss-cutscene')).toBeHidden();
+    const cutsceneAfterSkip = await page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.isCutsceneActive());
+    expect(cutsceneAfterSkip).toBe(false);
+
+    await expect(page.locator('#hk-level-badge')).toContainText('Ур.6/6');
+    await expect(page.locator('#hk-track-label')).toHaveText('07 · ЖЕЛЕЗНЫЙ АРХИТЕКТОР');
+
+    // Quick [R] reset on Level 6 skips cutscene and stays directly in combat
+    await page.locator('#hk-btn-reset').click();
+    await expect(page.locator('#hk-boss-cutscene')).toBeHidden();
+    await expect(page.locator('#hk-boss-bar')).toBeVisible();
+    const bossAudioP1 = await page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getAudioState());
+    expect(bossAudioP1.bossTrackUnlocked).toBe(true);
+    expect(bossAudioP1.trackCount).toBe(7);
+    expect(bossAudioP1.trackId).toBe('iron-architect');
+    expect(bossAudioP1.bossPhase).toBe(1);
+    expect(bossAudioP1.bpm).toBe(152);
+    await expect(page.locator('#hk-boss-bar')).toBeVisible();
+    await expect(page.locator('#hk-boss-name')).toContainText('ЖЕЛЕЗНЫЙ АРХИТЕКТОР');
+    await expect(page.locator('#hk-boss-phase')).toContainText('ФАЗА 1/3');
+    await expect(page.locator('#hk-boss-hp-text')).toContainText('15/15 HP');
+    await expect(page.locator('#hk-ammo-badge')).toContainText('4/4');
+    await expect(page.locator('#hk-dodge-badge')).toContainText('ГОТОВ');
+
+    // Verify 1366x768 layout still fits cleanly without viewport overflow when Boss HUD bar is shown
+    const bossLayout = await page.evaluate(() => ({
+      scrollW: document.documentElement.scrollWidth,
+      clientW: document.documentElement.clientWidth,
+      scrollH: document.documentElement.scrollHeight,
+      clientH: document.documentElement.clientHeight,
+    }));
+    expect(bossLayout.scrollW).toBeLessThanOrEqual(bossLayout.clientW + 2);
+    expect(bossLayout.scrollH).toBeLessThanOrEqual(bossLayout.clientH + 2);
+
+    // Single commands without loop+branching must be blocked by roof EW
+    await enterEditorRun(page, 'вправо');
+    await expect(page.locator('#hk-error-box')).toBeVisible();
+    await expect(page.locator('#hk-error-box')).toContainText('РЭБ крыши глушит');
+
+    const bossCombatAi = [
+      'алг Штурм',
+      'нач',
+      '  нц 24 раз',
+      '    если под прицелом то Маневр иначе Бой все',
+      '  кц',
+      'кон',
+      'алг Маневр',
+      'нач',
+      '  если уворот готов то',
+      '    если слева свободно и не слева опасно то уворот влево',
+      '    иначе если справа свободно и не справа опасно то уворот вправо',
+      '    иначе если сверху свободно и не сверху опасно то уворот вверх',
+      '    иначе если снизу свободно и не снизу опасно то уворот вниз',
+      '    иначе уворот влево все все все все',
+      '  иначе',
+      '    если слева свободно и не слева опасно то влево',
+      '    иначе если справа свободно и не справа опасно то вправо',
+      '    иначе если сверху свободно и не сверху опасно то вверх',
+      '    иначе если снизу свободно и не снизу опасно то вниз',
+      '    иначе ждать все все все все',
+      '  все',
+      'кон',
+      'алг Бой',
+      'нач',
+      '  если босс оглушен и рядом босс то',
+      '    нож',
+      '  иначе',
+      '    если босс уязвим и босс в прицеле и есть патроны то',
+      '      выстрел',
+      '    иначе',
+      '      если рядом босс то',
+      '        нож',
+      '      иначе',
+      '        если не есть патроны то',
+      '          перезарядка',
+      '        иначе',
+      '          если босс в прицеле то',
+      '            ждать',
+      '          иначе',
+      '            если сверху свободно и не сверху опасно то вверх',
+      '            иначе если справа свободно и не справа опасно то вправо',
+      '            иначе если снизу свободно и не снизу опасно то вниз',
+      '            иначе ждать все все все',
+      '          все',
+      '        все',
+      '      все',
+      '    все',
+      '  все',
+      'кон',
+    ].join('\n');
+
+    for (let burst = 0; burst < 6; burst++) {
+      const bState = await page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getState());
+      if ((bState.boss?.hp ?? 0) <= 0) break;
+      await enterEditorRun(page, bossCombatAi);
+    }
+
+    const postBossState = await page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getState());
+    expect(postBossState.boss.hp).toBe(0);
+    expect(postBossState.exitUnlocked).toBe(true);
+    await expect(page.locator('#hk-boss-hp-text')).toContainText('0/15 HP');
+    const bossAudioP3 = await page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getAudioState());
+    expect(bossAudioP3.bossPhase).toBe(3);
+    expect(bossAudioP3.bpm).toBe(176);
+
+    // Compute clean path to rooftop exit E(10,1) and extract
+    const exitProgram = await page.evaluate(() => {
+      const s = window.__HOTLINE_KUMIR_TEST__.getState();
+      const cmds = [];
+      let cx = s.player.x;
+      let cy = s.player.y;
+      while (cy > 2) {
+        if (s.tiles[cy - 1][cx] !== 'WALL') {
+          cmds.push('вверх');
+          cy--;
+        } else if (cx > 6) {
+          cmds.push('влево');
+          cx--;
+        } else {
+          cmds.push('вправо');
+          cx++;
+        }
+      }
+      while (cx < 10) {
+        cmds.push('вправо');
+        cx++;
+      }
+      while (cx > 10) {
+        cmds.push('влево');
+        cx--;
+      }
+      cmds.push('вверх');
+      return cmds.join('\n');
+    });
+    const tel6Promise = page.waitForResponse((r) => r.url().includes('/api/hotline-kumir/progress') && r.status() === 200);
+    await enterEditorRun(page, exitProgram);
+    await expect(page.locator('#hk-result-overlay')).toBeVisible();
+    await expect(page.locator('#hk-result-title')).toContainText('МИССИЯ 6 ВЫПОЛНЕНА');
+    await expect(page.locator('#hk-campaign-badge')).toBeVisible();
+    await expect(page.locator('#hk-campaign-badge')).toContainText('6/6');
+    await tel6Promise;
+
     // Verify SQLite records directly
     const db = new Database(path.join(process.cwd(), 'telemetry.db'));
     const telRows = db
@@ -435,7 +590,7 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
          WHERE first_name = ? AND last_name = ? AND action_type = 'hotline_kumir_complete'`
       )
       .all(TEST_STUDENT.firstName, TEST_STUDENT.lastName);
-    expect(telRows.length).toBeGreaterThanOrEqual(5);
+    expect(telRows.length).toBeGreaterThanOrEqual(6);
     expect(telRows[0].course_slug).toBe('games');
     expect(telRows[0].lesson_id).toBe('hotline-kumir');
     expect(telRows[0].level_number).toBe(0);
@@ -443,12 +598,12 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     const progRows = db
       .prepare(`SELECT level_id, best_rank FROM hotline_kumir_progress WHERE first_name = ? AND last_name = ?`)
       .all(TEST_STUDENT.firstName, TEST_STUDENT.lastName);
-    expect(progRows.length).toBe(5);
+    expect(progRows.length).toBe(6);
 
     const stateRow = db
       .prepare(`SELECT current_level FROM hotline_kumir_state WHERE first_name = ? AND last_name = ?`)
       .get(TEST_STUDENT.firstName, TEST_STUDENT.lastName);
-    expect(stateRow?.current_level).toBe(5);
+    expect(stateRow?.current_level).toBe(6);
     db.close();
   });
 
@@ -569,6 +724,7 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
       { level: 3, mask: 'rasmus' },
       { level: 4, mask: 'tony' },
       { level: 5, mask: 'richard' },
+      { level: 6, mask: 'richard' },
     ];
     for (const c of cases) {
       await page.evaluate(({ level, mask }) => {
@@ -617,6 +773,7 @@ test.describe('Кибер-Boy: E2E (5 Levels, Manual Input, Lore Commands, 30/70
     const initialAudio = await page.evaluate(() => window.__HOTLINE_KUMIR_TEST__.getAudioState());
     expect(initialAudio.trackId).toBe('neon-coupe');
     expect(initialAudio.trackCount).toBe(6);
+    expect(initialAudio.bossTrackUnlocked).toBe(false);
     expect(initialAudio.bpm).toBeGreaterThan(90);
     expect(initialAudio.terminalMuffled).toBe(false);
 

@@ -11,9 +11,21 @@ export type SfxCue =
   | 'alarm'
   | 'victory'
   | 'error'
-  | 'cassette';
+  | 'cassette'
+  | 'gunshot'
+  | 'ricochet'
+  | 'knife_slash'
+  | 'reload'
+  | 'boss_phase'
+  | 'boss_fire'
+  | 'boss_charge'
+  | 'cutscene_drone'
+  | 'cutscene_stomp'
+  | 'cutscene_charge'
+  | 'cutscene_title';
 
 const MASTER_UNMUTED_GAIN = 0.4;
+const MUSIC_BASE_GAIN = 0.72;
 
 function clamp(val: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, val));
@@ -35,6 +47,7 @@ export class HotlineAudioDsp {
 
   private musicBus: GainNode | null = null;
   private sfxBus: GainNode | null = null;
+  private sfxSaturator: WaveShaperNode | null = null;
   private moodFilter: BiquadFilterNode | null = null;
   private sidechainGain: GainNode | null = null;
   private tapeSaturator: WaveShaperNode | null = null;
@@ -61,15 +74,18 @@ export class HotlineAudioDsp {
     this.masterGain.connect(ctx.destination);
 
     this.musicGain = ctx.createGain();
-    this.musicGain.gain.value = 0.84;
+    this.musicGain.gain.value = MUSIC_BASE_GAIN;
 
     this.sfxGain = ctx.createGain();
-    this.sfxGain.gain.value = 0.85;
+    this.sfxGain.gain.value = 1.38;
     this.sfxGain.connect(this.masterGain);
 
     this.sfxBus = ctx.createGain();
     this.sfxBus.gain.value = 1;
-    this.sfxBus.connect(this.sfxGain);
+    this.sfxSaturator = ctx.createWaveShaper();
+    this.sfxSaturator.curve = this.createSoftClipCurve(2.4);
+    this.sfxBus.connect(this.sfxSaturator);
+    this.sfxSaturator.connect(this.sfxGain);
 
     this.musicBus = ctx.createGain();
     this.musicBus.gain.value = 1;
@@ -187,6 +203,7 @@ export class HotlineAudioDsp {
     this.sfxGain = null;
     this.musicBus = null;
     this.sfxBus = null;
+    this.sfxSaturator = null;
     this.moodFilter = null;
     this.sidechainGain = null;
     this.tapeSaturator = null;
@@ -779,6 +796,75 @@ export class HotlineAudioDsp {
     src.stop(when + 1.0);
   }
 
+  triggerIndustrialClang(when: number, volume: number): void {
+    if (!this.ctx || !this.musicBus) return;
+    const vol = safeVol(volume);
+    const dur = 0.24;
+
+    const carrier = this.ctx.createOscillator();
+    carrier.type = 'sawtooth';
+    carrier.frequency.setValueAtTime(safeFreq(620), when);
+    carrier.frequency.exponentialRampToValueAtTime(safeFreq(210), when + dur);
+
+    const mod = this.ctx.createOscillator();
+    mod.type = 'square';
+    mod.frequency.setValueAtTime(safeFreq(917), when);
+    mod.frequency.exponentialRampToValueAtTime(safeFreq(311), when + dur);
+
+    const modGain = this.ctx.createGain();
+    modGain.gain.setValueAtTime(420, when);
+    modGain.gain.exponentialRampToValueAtTime(10, when + dur);
+    mod.connect(modGain);
+    modGain.connect(carrier.frequency);
+
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(safeFreq(1850), when);
+    bp.Q.value = 1.9;
+
+    const shaper = this.ctx.createWaveShaper();
+    shaper.curve = this.heavyDriveCurve || this.driveCurve;
+
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(0.0001, when);
+    env.gain.linearRampToValueAtTime(vol, when + 0.004);
+    env.gain.exponentialRampToValueAtTime(0.0001, when + dur);
+
+    carrier.connect(shaper);
+    shaper.connect(bp);
+    bp.connect(env);
+    this.connectPanned(env, 0.14, this.musicBus);
+
+    if (this.gatedReverbSend) {
+      const gTap = this.ctx.createGain();
+      gTap.gain.value = 0.65;
+      env.connect(gTap);
+      gTap.connect(this.gatedReverbSend);
+    }
+
+    if (this.noiseBuffer) {
+      const n = this.ctx.createBufferSource();
+      n.buffer = this.noiseBuffer;
+      const nBp = this.ctx.createBiquadFilter();
+      nBp.type = 'bandpass';
+      nBp.frequency.setValueAtTime(safeFreq(2400), when);
+      nBp.Q.value = 1.5;
+      const nEnv = this.ctx.createGain();
+      nEnv.gain.setValueAtTime(safeVol(vol * 0.7), when);
+      nEnv.gain.exponentialRampToValueAtTime(0.0001, when + 0.11);
+      n.connect(nBp);
+      nBp.connect(nEnv);
+      nEnv.connect(this.musicBus);
+      n.start(when);
+      n.stop(when + 0.13);
+    }
+
+    carrier.start(when);
+    mod.start(when);
+    carrier.stop(when + dur + 0.03);
+    mod.stop(when + dur + 0.03);
+  }
+
   playSfx(cue: SfxCue): void {
     if (!this.ctx || !this.sfxBus) return;
     const now = this.ctx.currentTime;
@@ -806,12 +892,14 @@ export class HotlineAudioDsp {
         this.sfxNoise(0.24, 'bandpass', 580, 0.46, now);
         break;
       case 'strike':
-        this.sfxTone(160, 42, 0.16, 'sawtooth', 0.38, now);
-        this.sfxNoise(0.13, 'bandpass', 1150, 0.36, now);
+        this.duckMusic(0.45, 0.16, now);
+        this.sfxTone(185, 38, 0.2, 'sawtooth', 0.82, now, true);
+        this.sfxNoise(0.16, 'bandpass', 1250, 0.82, now);
+        this.sfxTone(680, 320, 0.1, 'square', 0.48, now);
         break;
       case 'dash':
-        this.sfxNoise(0.12, 'bandpass', 1650, 0.22, now);
-        this.sfxTone(320, 740, 0.11, 'sine', 0.18, now);
+        this.sfxNoise(0.16, 'bandpass', 1750, 0.6, now);
+        this.sfxTone(280, 880, 0.14, 'triangle', 0.48, now);
         break;
       case 'alarm':
         this.sfxTone(290, 195, 0.18, 'sawtooth', 0.24, now);
@@ -834,7 +922,85 @@ export class HotlineAudioDsp {
         this.sfxTone(380, 150, 0.055, 'triangle', 0.22, now);
         this.sfxNoise(0.025, 'highpass', 2200, 0.18, now + 0.015);
         break;
+      case 'gunshot':
+        this.duckMusic(0.45, 0.16, now);
+        this.sfxTone(210, 44, 0.14, 'sine', 0.95, now);
+        this.sfxTone(1350, 130, 0.15, 'sawtooth', 0.85, now, true);
+        this.sfxNoise(0.13, 'bandpass', 2100, 0.92, now);
+        this.sfxTone(3400, 1800, 0.04, 'triangle', 0.38, now + 0.045);
+        break;
+      case 'ricochet':
+        this.duckMusic(0.52, 0.16, now);
+        this.sfxTone(3600, 2900, 0.05, 'sine', 0.72, now);
+        this.sfxTone(2400, 620, 0.12, 'sawtooth', 0.72, now, true);
+        this.sfxTone(760, 1680, 0.11, 'triangle', 0.55, now + 0.06);
+        this.sfxNoise(0.09, 'highpass', 3400, 0.65, now);
+        break;
+      case 'knife_slash':
+        this.duckMusic(0.48, 0.15, now);
+        this.sfxTone(2200, 4400, 0.055, 'triangle', 0.62, now);
+        this.sfxTone(4400, 1650, 0.14, 'sawtooth', 0.58, now + 0.045, true);
+        this.sfxNoise(0.14, 'highpass', 2800, 0.88, now);
+        this.sfxTone(240, 62, 0.12, 'sawtooth', 0.78, now, true);
+        break;
+      case 'reload':
+        this.sfxTone(420, 210, 0.045, 'triangle', 0.55, now);
+        this.sfxNoise(0.03, 'highpass', 2600, 0.45, now);
+        this.sfxTone(190, 340, 0.055, 'square', 0.58, now + 0.075);
+        this.sfxTone(780, 1320, 0.11, 'triangle', 0.65, now + 0.145);
+        break;
+      case 'boss_phase':
+        this.duckMusic(0.38, 0.35, now);
+        this.sfxTone(130, 52, 0.42, 'sawtooth', 0.72, now, true);
+        this.sfxTone(260, 540, 0.34, 'sawtooth', 0.56, now + 0.08, true);
+        this.sfxNoise(0.32, 'bandpass', 900, 0.68, now);
+        break;
+      case 'boss_fire': {
+        this.duckMusic(0.42, 0.24, now);
+        for (const off of [0, 0.065, 0.13]) {
+          this.sfxTone(150, 38, 0.11, 'sawtooth', 0.82, now + off, true);
+          this.sfxNoise(0.09, 'bandpass', 1200, 0.85, now + off);
+        }
+        break;
+      }
+      case 'boss_charge':
+        this.duckMusic(0.42, 0.26, now);
+        this.sfxTone(120, 480, 0.24, 'sawtooth', 0.72, now, true);
+        this.sfxNoise(0.24, 'bandpass', 780, 0.78, now);
+        this.sfxTone(110, 30, 0.22, 'sine', 0.9, now + 0.14);
+        break;
+      case 'cutscene_drone':
+        this.sfxTone(55, 48, 1.4, 'sawtooth', 0.26, now);
+        this.sfxTone(82.4, 73.4, 1.35, 'triangle', 0.18, now + 0.04);
+        this.sfxNoise(1.2, 'lowpass', 320, 0.18, now);
+        break;
+      case 'cutscene_stomp':
+        this.sfxTone(110, 32, 0.28, 'sine', 0.48, now);
+        this.sfxTone(145, 45, 0.22, 'triangle', 0.3, now);
+        this.sfxNoise(0.2, 'bandpass', 420, 0.34, now);
+        break;
+      case 'cutscene_charge':
+        this.sfxTone(180, 960, 0.72, 'sawtooth', 0.24, now);
+        this.sfxTone(270, 1440, 0.72, 'triangle', 0.16, now + 0.05);
+        this.sfxNoise(0.55, 'bandpass', 2400, 0.2, now + 0.1);
+        break;
+      case 'cutscene_title':
+        this.sfxTone(73.42, 72.5, 1.35, 'sawtooth', 0.34, now);
+        this.sfxTone(110.0, 109.0, 1.3, 'sawtooth', 0.24, now);
+        this.sfxTone(293.66, 292.0, 1.25, 'triangle', 0.22, now);
+        this.sfxTone(415.3, 412.0, 1.15, 'sine', 0.16, now + 0.02);
+        this.sfxNoise(0.35, 'highpass', 3600, 0.22, now);
+        break;
     }
+  }
+
+  private duckMusic(depth: number, durationSec: number, now: number): void {
+    if (!this.ctx || !this.musicGain) return;
+    const g = this.musicGain.gain;
+    g.cancelScheduledValues(now);
+    g.setValueAtTime(safeVol(MUSIC_BASE_GAIN), now);
+    g.linearRampToValueAtTime(safeVol(MUSIC_BASE_GAIN * clamp(depth, 0.2, 1)), now + 0.01);
+    g.exponentialRampToValueAtTime(safeVol(MUSIC_BASE_GAIN), now + Math.max(0.05, durationSec));
   }
 
   private sfxTone(
@@ -843,7 +1009,8 @@ export class HotlineAudioDsp {
     durationSec: number,
     type: OscillatorType,
     volume: number,
-    when: number
+    when: number,
+    distorted = false
   ): void {
     if (!this.ctx || !this.sfxBus) return;
     const osc = this.ctx.createOscillator();
@@ -856,7 +1023,14 @@ export class HotlineAudioDsp {
     gain.gain.setValueAtTime(0.0001, when);
     gain.gain.linearRampToValueAtTime(safeVol(volume), when + 0.008);
     gain.gain.exponentialRampToValueAtTime(0.0001, when + durationSec);
-    osc.connect(gain);
+    if (distorted && this.driveCurve) {
+      const shaper = this.ctx.createWaveShaper();
+      shaper.curve = this.driveCurve;
+      osc.connect(shaper);
+      shaper.connect(gain);
+    } else {
+      osc.connect(gain);
+    }
     gain.connect(this.sfxBus);
     osc.start(when);
     osc.stop(when + durationSec + 0.02);
