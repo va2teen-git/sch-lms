@@ -157,13 +157,17 @@ test('KuMir interpreter: stops empty infinite loop and recursive overflow safely
 });
 
 test('Calibration invariants: themes, rotating cameras, 2 relays on L4-5, rich architectural scenes & valid props', () => {
-  const expectedThemes = ['kpp_street', 'lobby_hall', 'analytics_office', 'server_hall', 'master_vault'];
+  const expectedThemes = ['kpp_street', 'lobby_hall', 'analytics_office', 'server_hall', 'master_vault', 'rooftop_boss'];
   HOTLINE_KUMIR_LEVELS.forEach((lvl, idx) => {
     assert.equal(lvl.theme, expectedThemes[idx]);
     assert.ok(lvl.asciiMap[0].length >= 20, `Level ${lvl.id} width must be >= 20`);
     assert.ok(lvl.asciiMap.length >= 12, `Level ${lvl.id} height must be >= 12`);
-    assert.ok(lvl.asciiMap.some((row) => row.includes('W')), `Level ${lvl.id} must have glass WINDOW tiles`);
-    assert.ok(lvl.scene.props.length >= 25, `Level ${lvl.id} must have >= 25 rich props`);
+    if (!lvl.isBossLevel) {
+      assert.ok(lvl.asciiMap.some((row) => row.includes('W')), `Level ${lvl.id} must have glass WINDOW tiles`);
+      assert.ok(lvl.scene.props.length >= 25, `Level ${lvl.id} must have >= 25 rich props`);
+    } else {
+      assert.ok(lvl.scene.props.length >= 12, `Boss level ${lvl.id} must have >= 12 rooftop props`);
+    }
     for (const pr of lvl.scene.props) {
       assert.ok(ATLAS_SPRITES[pr.sprite], `Missing atlas sprite ${pr.sprite} in Level ${lvl.id}`);
     }
@@ -171,28 +175,30 @@ test('Calibration invariants: themes, rotating cameras, 2 relays on L4-5, rich a
     const g = new HotlineGameEngine(lvl.id, 'richard', 42);
     g.startMission();
     const initSnap = g.getSnapshot();
-    const gbrToExitDist =
-      Math.abs(initSnap.gbrSpawnPos.x - initSnap.exitPos.x) +
-      Math.abs(initSnap.gbrSpawnPos.y - initSnap.exitPos.y);
-    assert.ok(
-      gbrToExitDist >= 12,
-      `Level ${lvl.id} GBR main door and emergency exit must be separated (dist=${gbrToExitDist})`
-    );
-    assert.equal(
-      initSnap.gbrSpawnPos.x,
-      lvl.scene.buildingBounds.x,
-      `Level ${lvl.id} GBR must enter through building main facade door`
-    );
+    if (!lvl.isBossLevel) {
+      const gbrToExitDist =
+        Math.abs(initSnap.gbrSpawnPos.x - initSnap.exitPos.x) +
+        Math.abs(initSnap.gbrSpawnPos.y - initSnap.exitPos.y);
+      assert.ok(
+        gbrToExitDist >= 12,
+        `Level ${lvl.id} GBR main door and emergency exit must be separated (dist=${gbrToExitDist})`
+      );
+      assert.equal(
+        initSnap.gbrSpawnPos.x,
+        lvl.scene.buildingBounds.x,
+        `Level ${lvl.id} GBR must enter through building main facade door`
+      );
+    }
     const res = g.runProgramImmediate(lvl.starterCode);
     assert.equal(res.openedTerminal, false, `Level ${lvl.id} starterCode must not auto-open terminal`);
     assert.notEqual(res.snapshot.phase, 'EXTRACTION', `Level ${lvl.id} starterCode must not auto-solve`);
-    if (lvl.id >= 2) {
+    if (lvl.id >= 2 && !lvl.isBossLevel) {
       assert.ok(
         lvl.cameras.some((c) => c.phases.length >= 2),
         `Level ${lvl.id} must have rotating multi-phase cameras`
       );
     }
-    const expectedRelays: Record<number, number> = { 1: 1, 2: 1, 3: 3, 4: 2, 5: 2 };
+    const expectedRelays: Record<number, number> = { 1: 1, 2: 1, 3: 3, 4: 2, 5: 2, 6: 0 };
     assert.equal(
       res.snapshot.requiredPaintCount,
       expectedRelays[lvl.id],
@@ -559,12 +565,18 @@ test('Interior interactables: inspect crates, plants, urns, furniture, HAS_INTER
   }
 });
 
-test('Level prop layout invariants: zero wall/window/laser/spawn clipping and 6 authored clues per level', () => {
+test('Level prop layout invariants: zero wall/window/laser/spawn clipping and authored clues per level', () => {
   for (const lvl of HOTLINE_KUMIR_LEVELS) {
-    assert.ok(
-      (lvl.interactables?.length || 0) >= 6,
-      `Level ${lvl.id} must have at least 6 authored clues`
-    );
+    if (lvl.isBossLevel) {
+      assert.ok((lvl.interactables?.length || 0) >= 2, `Boss level ${lvl.id} must have >=2 clues`);
+      assert.ok(lvl.bossConfig, `Boss level ${lvl.id} missing bossConfig`);
+      assert.equal(lvl.asciiMap[lvl.bossConfig.startY][lvl.bossConfig.startX], '.');
+    } else {
+      assert.ok(
+        (lvl.interactables?.length || 0) >= 6,
+        `Level ${lvl.id} must have at least 6 authored clues`
+      );
+    }
 
     const h = lvl.asciiMap.length;
     const w = lvl.asciiMap[0].length;
@@ -840,11 +852,15 @@ test('Artifact inventory: starter gear, inspected documents/thoughts, hack artif
   assert.equal(hackArt.origin, 'hack');
   assert.equal(hackArt.kind, 'data');
 
-  // All 5 levels must define rich artifacts on >=6 interactables + hackArtifact without forbidden terms
+  // Stealth levels (1-5) define rich artifacts on >=6 interactables + hackArtifact; Boss level (6) defines >=2 artifacts
   const forbiddenWords = /(робот|куратор|гбр)/i;
   for (const lvl of HOTLINE_KUMIR_LEVELS) {
-    assert.ok(lvl.hackArtifact, `Level ${lvl.id} missing hackArtifact`);
-    assert.ok((lvl.interactables?.length || 0) >= 6, `Level ${lvl.id} needs >=6 interactables`);
+    if (!lvl.isBossLevel) {
+      assert.ok(lvl.hackArtifact, `Level ${lvl.id} missing hackArtifact`);
+      assert.ok((lvl.interactables?.length || 0) >= 6, `Level ${lvl.id} needs >=6 interactables`);
+    } else {
+      assert.ok((lvl.interactables?.length || 0) >= 2, `Boss level ${lvl.id} needs >=2 interactables`);
+    }
     for (const item of lvl.interactables || []) {
       assert.ok(item.artifact, `Level ${lvl.id} ${item.id} missing artifact`);
       assert.ok(item.artifact.title.length > 0);
@@ -883,4 +899,195 @@ test('Empty report compiles as a 1-tick wait turn without errors', () => {
   assert.equal(res.snapshot.turnIndex, before.turnIndex + 1);
   assert.equal(res.snapshot.player.x, before.player.x);
   assert.equal(res.snapshot.player.y, before.player.y);
+});
+
+test('Level 6 Boss: weapons locked on L1-5, mandatory loop+if gate, combat mechanics and full KuMir boss clear', () => {
+  // 1. Weapons and boss actions are rejected on Levels 1-5
+  const g1 = new HotlineGameEngine(1, 'richard', 42);
+  g1.startMission();
+  for (const cmd of ['выстрел вверх', 'нож вверх', 'перезарядка', 'уворот вправо']) {
+    const res = g1.runProgramImmediate(cmd);
+    assert.equal(res.errors[0]?.code, 'E_RT_NO_WEAPON', `Expected E_RT_NO_WEAPON for "${cmd}" on Level 1`);
+  }
+
+  // 2. Level 6 rejects empty code, single commands, blind loops, single if, and 1-iter loops while boss is alive
+  const gGate = new HotlineGameEngine(6, 'richard', 42);
+  gGate.startMission();
+  assert.equal(gGate.getSnapshot().isBossLevel, true);
+  assert.equal(gGate.getSnapshot().phase, 'BOSS_COMBAT');
+  assert.equal(gGate.getSnapshot().player.weaponsEnabled, true);
+  assert.equal(gGate.getSnapshot().player.ammo, 4);
+
+  for (const bad of [
+    '',
+    'вверх',
+    'выстрел вверх',
+    'нц 4 раз\nвверх\nкц',
+    'если под прицелом то уворот влево все',
+    'нц 1 раз\nесли под прицелом то уворот влево все\nкц',
+  ]) {
+    const prep = gGate.prepareProgramTurn(bad);
+    assert.equal(prep.ok, false, `Expected rejection for "${bad}" on Level 6`);
+    if (!prep.ok) {
+      assert.equal(prep.errors[0].code, 'E_BOSS_REACTIVE_REQUIRED');
+    }
+  }
+
+  // Pure help still works on Level 6
+  const helpRun = gGate.runProgramImmediate('справка босс');
+  assert.equal(helpRun.compiledOk, true);
+  assert.equal(helpRun.openedHelp, true);
+
+  // 3. Shield ricochet during BARRAGE + Overheat damage + between-turn shield/heat reset
+  const gMech = new HotlineGameEngine(6, 'richard', 42);
+  gMech.startMission();
+  const ricochetRun = gMech.runProgramImmediate(
+    [
+      'нц 3 раз',
+      '  если босс со щитом и есть патроны то выстрел вверх иначе ждать все',
+      'кц',
+    ].join('\n')
+  );
+  assert.ok(ricochetRun.events.some((e) => e.type === 'BOSS_SHIELD_BLOCK'));
+  assert.equal(ricochetRun.snapshot.boss?.hp, 15, 'Shielded boss in BARRAGE must block pistol shots');
+  // After 3 barrage ticks, finalizeProgramTurn resets heat/stance for the next turn
+  assert.equal(ricochetRun.snapshot.boss?.stance, 'BARRAGE');
+  assert.equal(ricochetRun.snapshot.boss?.shieldActive, true);
+
+  // 4. Dodge i-frames survive active fire line & Overheat lets pistol deal damage
+  const gOverheat = new HotlineGameEngine(6, 'tony', 42);
+  gOverheat.startMission();
+  const ohRun = gOverheat.runProgramImmediate(
+    [
+      'нц 10 раз',
+      '  если под прицелом то',
+      '    если уворот готов и слева свободно и не слева опасно то уворот влево иначе если справа свободно то вправо иначе вверх все все',
+      '  иначе',
+      '    если босс уязвим и босс в прицеле и есть патроны то',
+      '      выстрел',
+      '    иначе',
+      '      если не есть патроны то перезарядка иначе если босс в прицеле то ждать иначе вверх все все',
+      '    все',
+      '  все',
+      'кц',
+    ].join('\n')
+  );
+  assert.ok(ohRun.events.some((e) => e.type === 'PLAYER_DODGE'));
+  assert.ok(ohRun.events.some((e) => e.type === 'BOSS_HIT'));
+  assert.ok((ohRun.snapshot.boss?.hp ?? 15) < 15);
+
+  // 5. Full deterministic KuMir playthrough beating all 3 phases (15 HP -> 0 HP) and extracting on E
+  const gWin = new HotlineGameEngine(6, 'richard', 42);
+  gWin.startMission();
+  const combatAi = [
+    'алг Штурм',
+    'нач',
+    '  нц 24 раз',
+    '    если под прицелом то Маневр иначе Бой все',
+    '  кц',
+    'кон',
+    'алг Маневр',
+    'нач',
+    '  если уворот готов то',
+    '    если слева свободно и не слева опасно то уворот влево',
+    '    иначе если справа свободно и не справа опасно то уворот вправо',
+    '    иначе если сверху свободно и не сверху опасно то уворот вверх',
+    '    иначе если снизу свободно и не снизу опасно то уворот вниз',
+    '    иначе уворот влево все все все все',
+    '  иначе',
+    '    если слева свободно и не слева опасно то влево',
+    '    иначе если справа свободно и не справа опасно то вправо',
+    '    иначе если сверху свободно и не сверху опасно то вверх',
+    '    иначе если снизу свободно и не снизу опасно то вниз',
+    '    иначе ждать все все все все',
+    '  все',
+    'кон',
+    'алг Бой',
+    'нач',
+    '  если босс оглушен и рядом босс то',
+    '    нож',
+    '  иначе',
+    '    если босс уязвим и босс в прицеле и есть патроны то',
+    '      выстрел',
+    '    иначе',
+    '      если рядом босс то',
+    '        нож',
+    '      иначе',
+    '        если не есть патроны то',
+    '          перезарядка',
+    '        иначе',
+    '          если босс в прицеле то',
+    '            ждать',
+    '          иначе',
+    '            если сверху свободно и не сверху опасно то вверх',
+    '            иначе если справа свободно и не справа опасно то вправо',
+    '            иначе если снизу свободно и не снизу опасно то вниз',
+    '            иначе ждать все все все',
+    '          все',
+    '        все',
+    '      все',
+    '    все',
+    '  все',
+    'кон',
+  ].join('\n');
+
+  let phaseShiftCount = 0;
+  for (let burst = 0; burst < 6 && (gWin.getSnapshot().boss?.hp ?? 0) > 0; burst++) {
+    const res = gWin.runProgramImmediate(combatAi);
+    assert.equal(res.compiledOk, true, res.errors[0]?.messageRu);
+    phaseShiftCount += res.events.filter((e) => e.type === 'BOSS_PHASE_SHIFT').length;
+    assert.notEqual(res.snapshot.phase, 'MISSION_KO', `Player knocked out on burst ${burst + 1}`);
+  }
+
+  const afterBoss = gWin.getSnapshot();
+  assert.equal(afterBoss.boss?.hp, 0, 'Boss must be defeated');
+  assert.equal(afterBoss.boss?.phase, 3, 'Boss must reach Phase 3');
+  assert.equal(phaseShiftCount, 2, 'Must trigger both Phase 2 and Phase 3 transitions');
+  assert.equal(afterBoss.exitUnlocked, true, 'Exit must unlock once boss is defeated');
+  // In Phase 3 all COVER tiles were destroyed
+  const coverRemaining = afterBoss.tiles.flat().filter((t) => t === 'COVER').length;
+  assert.equal(coverRemaining, 0, 'Phase 3 must destroy all COVER tiles');
+
+  // Walk to E(10,1) after boss is defeated (single commands / simple loop now permitted)
+  const navToExit = [
+    'нц пока не (сверху стена)',
+    '  если сверху свободно то вверх иначе влево все',
+    'кц',
+    'нц 10 раз',
+    '  если справа свободно то вправо все',
+    'кц',
+  ].join('\n');
+  // Direct BFS-safe step sequence from any tile on rooftop to E(10,1)
+  const snapNow = gWin.getSnapshot();
+  const moveCmds: string[] = [];
+  let cx = snapNow.player.x;
+  let cy = snapNow.player.y;
+  // Navigate to row 2 (completely clear corridor y=2, x=1..19), then x=10, then up to (10,1)
+  while (cy > 2) {
+    if (snapNow.tiles[cy - 1][cx] !== 'WALL') {
+      moveCmds.push('вверх');
+      cy--;
+    } else if (cx > 6) {
+      moveCmds.push('влево');
+      cx--;
+    } else {
+      moveCmds.push('вправо');
+      cx++;
+    }
+  }
+  while (cx < 10) {
+    moveCmds.push('вправо');
+    cx++;
+  }
+  while (cx > 10) {
+    moveCmds.push('влево');
+    cx--;
+  }
+  moveCmds.push('вверх');
+  void navToExit;
+  const extractRes = gWin.runProgramImmediate(moveCmds.join('\n'));
+  assert.equal(extractRes.snapshot.phase, 'EXTRACTION');
+  assert.equal(extractRes.snapshot.lastResult?.styleBadge, 'COMBAT');
+  assert.equal(extractRes.snapshot.lastResult?.algoContractCompleted, true);
+  assert.equal(extractRes.snapshot.lastResult?.grade, 'S');
 });

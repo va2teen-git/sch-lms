@@ -693,6 +693,8 @@ class KumirParser {
         'интерьер',
         'стелс',
         'бой',
+        'оружие',
+        'босс',
         'датчики',
         'условия',
         'циклы',
@@ -802,6 +804,36 @@ class KumirParser {
       }
       const dir = this.parseOptDirection();
       return { kind: 'ACTION', action: 'DISABLE', dir, span: this.spanFrom(tok, endTok) };
+    }
+
+    if (t.norm === 'выстрел' || t.norm === 'стрелять') {
+      const tok = this.advance();
+      const dir = this.parseOptDirection();
+      return { kind: 'ACTION', action: 'SHOOT', dir, span: this.spanFrom(tok, tok) };
+    }
+
+    if (t.norm === 'перезарядка' || t.norm === 'перезарядить') {
+      const tok = this.advance();
+      return { kind: 'ACTION', action: 'RELOAD', span: this.spanFrom(tok, tok) };
+    }
+
+    if (t.norm === 'нож' || t.norm === 'резать') {
+      const tok = this.advance();
+      const dir = this.parseOptDirection();
+      return { kind: 'ACTION', action: 'KNIFE', dir, span: this.spanFrom(tok, tok) };
+    }
+
+    if (t.norm === 'удар' && this.peek(1).kind === 'WORD' && this.peek(1).norm === 'ножом') {
+      const start = this.advance();
+      const end = this.advance();
+      const dir = this.parseOptDirection();
+      return { kind: 'ACTION', action: 'KNIFE', dir, span: this.spanFrom(start, end) };
+    }
+
+    if (t.norm === 'уворот' || t.norm === 'уклониться' || t.norm === 'перекат') {
+      const tok = this.advance();
+      const dir = this.parseOptDirection();
+      return { kind: 'ACTION', action: 'DODGE', dir, span: this.spanFrom(tok, tok) };
     }
 
     if (t.norm === 'рывок') {
@@ -1061,7 +1093,7 @@ class KumirParser {
           'E_PARSE_BAD_EXPRESSION',
           dirTok.line,
           dirTok.col,
-          `Строка ${dirTok.line}: после «${dirTok.raw}» ожидалось «свободно», «стена», «опасно», «враг», «дверь» или «предмет».`
+          `Строка ${dirTok.line}: после «${dirTok.raw}» ожидалось «свободно», «стена», «опасно», «враг», «дверь», «предмет» или «босс».`
         );
       }
       if (propTok.norm === 'свободно') {
@@ -1087,6 +1119,10 @@ class KumirParser {
       if (propTok.norm === 'предмет') {
         this.advance();
         return { kind: 'SENSOR', sensor: 'HAS_INTERACTABLE', dir, span: this.spanFrom(dirTok, propTok) };
+      }
+      if (propTok.norm === 'босс') {
+        this.advance();
+        return { kind: 'SENSOR', sensor: 'BOSS_IN_SIGHT', dir, span: this.spanFrom(dirTok, propTok) };
       }
       this.fail(
         'E_PARSE_BAD_EXPRESSION',
@@ -1219,6 +1255,94 @@ class KumirParser {
       const start = this.advance();
       const end = this.advance();
       return { kind: 'SENSOR', sensor: 'DASH_READY', span: this.spanFrom(start, end) };
+    }
+
+    if (
+      t.norm === 'под' &&
+      this.peek(1).kind === 'WORD' &&
+      (this.peek(1).norm === 'прицелом' || this.peek(1).norm === 'огнем')
+    ) {
+      const start = this.advance();
+      const end = this.advance();
+      return { kind: 'SENSOR', sensor: 'UNDER_FIRE', span: this.spanFrom(start, end) };
+    }
+
+    if (t.norm === 'рядом' && this.peek(1).kind === 'WORD' && this.peek(1).norm === 'босс') {
+      const start = this.advance();
+      const end = this.advance();
+      return { kind: 'SENSOR', sensor: 'BOSS_ADJACENT', dir: 'ANY', span: this.spanFrom(start, end) };
+    }
+
+    if (t.norm === 'вижу' && this.peek(1).kind === 'WORD' && this.peek(1).norm === 'босса') {
+      const start = this.advance();
+      const end = this.advance();
+      return { kind: 'SENSOR', sensor: 'BOSS_IN_SIGHT', dir: 'ANY', span: this.spanFrom(start, end) };
+    }
+
+    if (t.norm === 'босс') {
+      const start = this.advance();
+      const p1 = this.peek();
+      if (p1.kind === 'WORD' && (p1.norm === 'уязвим' || p1.norm === 'перегрет')) {
+        const end = this.advance();
+        return { kind: 'SENSOR', sensor: 'BOSS_VULNERABLE', span: this.spanFrom(start, end) };
+      }
+      if (p1.kind === 'WORD' && p1.norm === 'оглушен') {
+        const end = this.advance();
+        return { kind: 'SENSOR', sensor: 'BOSS_STUNNED', span: this.spanFrom(start, end) };
+      }
+      if (p1.kind === 'WORD' && p1.norm === 'рядом') {
+        const end = this.advance();
+        return { kind: 'SENSOR', sensor: 'BOSS_ADJACENT', dir: 'ANY', span: this.spanFrom(start, end) };
+      }
+      if (p1.kind === 'WORD' && p1.norm === 'защищен') {
+        const end = this.advance();
+        return { kind: 'SENSOR', sensor: 'BOSS_SHIELDED', span: this.spanFrom(start, end) };
+      }
+      if (
+        p1.kind === 'WORD' &&
+        (p1.norm === 'со' || p1.norm === 'в') &&
+        this.peek(1).kind === 'WORD' &&
+        (this.peek(1).norm === 'щитом' || this.peek(1).norm === 'щите')
+      ) {
+        this.advance();
+        const end = this.advance();
+        return { kind: 'SENSOR', sensor: 'BOSS_SHIELDED', span: this.spanFrom(start, end) };
+      }
+      if (
+        p1.kind === 'WORD' &&
+        p1.norm === 'в' &&
+        this.peek(1).kind === 'WORD' &&
+        this.peek(1).norm === 'прицеле'
+      ) {
+        this.advance();
+        const end = this.advance();
+        return { kind: 'SENSOR', sensor: 'BOSS_IN_SIGHT', dir: 'ANY', span: this.spanFrom(start, end) };
+      }
+      this.fail(
+        'E_PARSE_BAD_EXPRESSION',
+        start.line,
+        start.col,
+        `Строка ${start.line}: после «босс» ожидалось «уязвим», «оглушён», «со щитом», «в прицеле» или «рядом».`
+      );
+    }
+
+    if (
+      (t.norm === 'есть' && this.peek(1).kind === 'WORD' && this.peek(1).norm === 'патроны') ||
+      (t.norm === 'патроны' && this.peek(1).kind === 'WORD' && this.peek(1).norm === 'есть')
+    ) {
+      const start = this.advance();
+      const end = this.advance();
+      return { kind: 'SENSOR', sensor: 'HAS_AMMO', span: this.spanFrom(start, end) };
+    }
+
+    if (
+      (t.norm === 'уворот' || t.norm === 'перекат') &&
+      this.peek(1).kind === 'WORD' &&
+      this.peek(1).norm === 'готов'
+    ) {
+      const start = this.advance();
+      const end = this.advance();
+      return { kind: 'SENSOR', sensor: 'DODGE_READY', span: this.spanFrom(start, end) };
     }
 
     this.fail(

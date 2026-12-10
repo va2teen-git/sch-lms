@@ -123,8 +123,8 @@ function createMockAudioContext() {
   return { ctx: ctx as unknown as AudioContext, events };
 }
 
-test('audio-tracks: 6 distinct multi-section synthwave tracks with valid harmony & lore', () => {
-  assert.equal(CASSETTE_TRACKS.length, 6);
+test('audio-tracks: 7 distinct multi-section tracks (including Level 6 boss track) with valid harmony & lore', () => {
+  assert.equal(CASSETTE_TRACKS.length, 7);
   const ids = new Set<string>();
   const forbidden = /робот|куратор|гбр/i;
 
@@ -133,7 +133,7 @@ test('audio-tracks: 6 distinct multi-section synthwave tracks with valid harmony
     ids.add(track.id);
     assert.ok(!forbidden.test(track.title), `Forbidden word in title: ${track.title}`);
     assert.ok(!forbidden.test(track.fullLabel), `Forbidden word in label: ${track.fullLabel}`);
-    assert.ok(track.baseBpm >= 90 && track.baseBpm <= 140, `BPM out of range: ${track.baseBpm}`);
+    assert.ok(track.baseBpm >= 90 && track.baseBpm <= 165, `BPM out of range: ${track.baseBpm}`);
     assert.ok(track.totalBars >= 32, `Track ${track.id} too short: ${track.totalBars}`);
 
     const sumBars = track.sections.reduce((acc, s) => acc + s.bars, 0);
@@ -162,7 +162,10 @@ test('audio-tracks: 6 distinct multi-section synthwave tracks with valid harmony
   assert.equal(Math.round(midiToHz(69)), 440);
   assert.equal(getTrackForLevel(1).id, 'neon-coupe');
   assert.equal(getTrackForLevel(5).id, 'red-syndicate');
+  assert.equal(getTrackForLevel(6).id, 'iron-architect');
   assert.equal(getTrackById('cassette-dawn').number, '06');
+  assert.equal(getTrackById('iron-architect').requiresBossUnlock, true);
+  assert.ok(getTrackById('iron-architect').bossPhaseVariations);
   assert.equal(resolveBarContext(CASSETTE_TRACKS[0], 0).section, 'INTRO');
   assert.equal(resolveBarContext(CASSETTE_TRACKS[0], 39).section, 'CLIMAX');
 });
@@ -173,21 +176,33 @@ test('HotlineAudioSynth: DSP graph, all 6 tracks across moods, terminal muffle &
   t.after(() => synth.dispose());
   synth.unlock();
 
+  // Before Level 6 unlock: only 6 tracks visible, iron-architect cannot be selected directly or via nextTrack()
   const initState = synth.getAudioState();
   assert.equal(initState.initialized, true);
   assert.equal(initState.trackCount, 6);
+  assert.equal(initState.bossTrackUnlocked, false);
   assert.equal(initState.trackId, 'neon-coupe');
   assert.equal(events.convolvers, 2);
   assert.equal(events.delays, 2);
   assert.equal(events.compressors, 1);
 
+  synth.selectTrack('iron-architect', true);
+  assert.equal(synth.getAudioState().trackId, 'neon-coupe');
+
+  for (let i = 0; i < 7; i++) {
+    const tNext = synth.nextTrack();
+    assert.notEqual(tNext.id, 'iron-architect', 'Boss track must stay locked before Level 6');
+  }
+  // Reset pin and return to index 0
+  synth.selectTrack(0, false);
+
   // Auto-follow level until manually pinned
   synth.syncLevelTrack(3);
   assert.equal(synth.getAudioState().trackId, 'velvet-wiretap');
 
-  // Schedule full track coverage for all 6 cassettes across STEALTH, ALERT, COMBAT
+  // Schedule full track coverage for all 6 standard cassettes across STEALTH, ALERT, COMBAT
   const moods: Array<'STEALTH' | 'ALERT' | 'COMBAT'> = ['STEALTH', 'ALERT', 'COMBAT'];
-  for (let tIdx = 0; tIdx < CASSETTE_TRACKS.length; tIdx++) {
+  for (let tIdx = 0; tIdx < 6; tIdx++) {
     synth.selectTrack(tIdx, false);
     const track = CASSETTE_TRACKS[tIdx];
     for (const mood of moods) {
@@ -201,6 +216,34 @@ test('HotlineAudioSynth: DSP graph, all 6 tracks across moods, terminal muffle &
     }
   }
 
+  // Unlock Level 6 boss track and test all 3 boss phase variations (152 -> 164 -> 176 BPM)
+  synth.syncLevelTrack(6);
+  assert.equal(synth.getAudioState().bossTrackUnlocked, true);
+  assert.equal(synth.getAudioState().trackCount, 7);
+  assert.equal(synth.getAudioState().trackId, 'iron-architect');
+  assert.equal(synth.getAudioState().trackTitle, '07 · ЖЕЛЕЗНЫЙ АРХИТЕКТОР');
+
+  synth.setMood('COMBAT');
+  const bossTrack = getTrackById('iron-architect');
+  const expectedBpms: Record<1 | 2 | 3, number> = { 1: 152, 2: 164, 3: 176 };
+  for (const phase of [1, 2, 3] as const) {
+    synth.setBossPhase(phase);
+    const st = synth.getAudioState();
+    assert.equal(st.bossPhase, phase);
+    assert.equal(st.bpm, expectedBpms[phase]);
+    for (let bar = 0; bar < bossTrack.totalBars; bar++) {
+      for (let step = 0; step < 16; step++) {
+        synth.scheduleStepForTest(bar, step, 100.0 + phase * 80 + bar * 1.5 + step * 0.08);
+      }
+    }
+  }
+
+  // Locking back reverts off the boss track
+  synth.setBossTrackUnlocked(false);
+  assert.equal(synth.getAudioState().bossTrackUnlocked, false);
+  assert.equal(synth.getAudioState().trackCount, 6);
+  assert.notEqual(synth.getAudioState().trackId, 'iron-architect');
+
   assert.ok(events.oscillators > 2000, 'Expected rich multi-voice oscillator synthesis');
   assert.ok(events.bufferSources > 100, 'Expected drum/noise synthesis');
   assert.deepEqual(events.badExpRamps, [], 'exponentialRampToValueAtTime must never receive <= 0');
@@ -208,9 +251,9 @@ test('HotlineAudioSynth: DSP graph, all 6 tracks across moods, terminal muffle &
 
   // Manual track pin blocks auto-sync
   const cycled = synth.nextTrack();
-  assert.equal(cycled.id, 'neon-coupe');
+  assert.equal(cycled.id, 'hydrogen-pulse');
   synth.syncLevelTrack(5);
-  assert.equal(synth.getAudioState().trackId, 'neon-coupe');
+  assert.equal(synth.getAudioState().trackId, 'hydrogen-pulse');
 
   // Terminal muffle & tension
   synth.setTerminalMuffled(true);
@@ -218,7 +261,7 @@ test('HotlineAudioSynth: DSP graph, all 6 tracks across moods, terminal muffle &
   synth.setTerminalMuffled(false);
   assert.equal(synth.getAudioState().terminalMuffled, false);
 
-  // All 11 SFX cues
+  // All 22 SFX cues (including Level 6 boss combat, boss fire/charge & Dark Souls cutscene cues)
   const cues: SfxCue[] = [
     'step',
     'paint',
@@ -231,6 +274,17 @@ test('HotlineAudioSynth: DSP graph, all 6 tracks across moods, terminal muffle &
     'victory',
     'error',
     'cassette',
+    'gunshot',
+    'ricochet',
+    'knife_slash',
+    'reload',
+    'boss_phase',
+    'boss_fire',
+    'boss_charge',
+    'cutscene_drone',
+    'cutscene_stomp',
+    'cutscene_charge',
+    'cutscene_title',
   ];
   for (const cue of cues) {
     synth.playSfx(cue);

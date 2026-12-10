@@ -176,6 +176,42 @@ export function getContextualHint(
     return getTerminalContextualHint(snap, tier, ctx);
   }
 
+  // 0. Level 6 Rooftop Boss Hints
+  if (snap.isBossLevel && snap.boss) {
+    const boss = snap.boss;
+    if (boss.hp <= 0) {
+      const relExit = describeRelativeDir(snap.player.x, snap.player.y, snap.exitPos.x, snap.exitPos.y);
+      const texts: Record<HintTier, string> = {
+        1: `Старший [1/3]: Железный Архитектор повержен! Борт эвакуации (E) открыт (${relExit}).`,
+        2: `Старший [2/3]: Двигайся к северной кромке площадки (${snap.exitPos.x},${snap.exitPos.y}) на эвакуацию.`,
+        3: 'Старший [3/3]: Ограничение РЭБ снято — можно пройти к (10,1) циклом «нц пока сверху свободно вверх кц».',
+      };
+      return { stageKey: 'boss-extract', tier, text: texts[tier], tone: 'cyan' };
+    }
+    if (boss.phase === 1) {
+      const texts: Record<HintTier, string> = {
+        1: 'Старший [1/3]: В Фазе 1 босс даёт 3 очереди и перегревается на 2 такта. Пиши цикл «нц» с проверкой «если под прицелом»!',
+        2: 'Старший [2/3]: Уклоняйся через «уворот» (КД проверяй через «если уворот готов»), а в перегрев («если босс уязвим») бей из пистолета («выстрел») или «нож» вплотную.',
+        3: 'Старший [3/3]: нц 10 раз\n  если под прицелом то если уворот готов то уворот влево иначе вправо все иначе если босс уязвим и босс в прицеле и есть патроны то выстрел иначе перезарядка все все\nкц',
+      };
+      return { stageKey: 'boss-phase-1', tier, text: texts[tier], tone: 'amber' };
+    }
+    if (boss.phase === 2) {
+      const texts: Record<HintTier, string> = {
+        1: 'Старший [1/3]: Фаза 2 (Щит и Таран)! В боковых нишах (x=1, x=19) включились энергопилоны (P), а после 2 залпов босс идёт на таран.',
+        2: 'Старший [2/3]: Подставь любую колонну 2×2 (##) на линию красного тарана и сделай «уворот» в сторону — босс оглушится на 2 такта, и «нож» нанесёт 3 HP крита!',
+        3: 'Старший [3/3]: Проверяй «если босс оглушен и рядом босс то нож», а с дистанции стреляй по пилонам (P) или дождись окна после тарана.',
+      };
+      return { stageKey: 'boss-phase-2', tier, text: texts[tier], tone: 'pink' };
+    }
+    const texts: Record<HintTier, string> = {
+      1: 'Старший [1/3]: Фаза 3 (Красный протокол)! Укрытия снесены, турели бьют по X=7 и X=13 — проверяй «слева опасно» / «справа опасно» перед перекатом.',
+      2: 'Старший [2/3]: Выбирай безопасное направление уворота («если уворот готов и не справа опасно и справа свободно то уворот вправо ...»), лови оглушение о колонны и добивай ножом/пистолетом.',
+      3: 'Старший [3/3]: Вынеси уклонение и контратаку в отдельные подпрограммы «алг Уклонение» и «алг Атака», вызывая их внутри «нц пока босс ...» или «нц 12 раз».',
+    };
+    return { stageKey: 'boss-phase-3', tier, text: texts[tier], tone: 'pink' };
+  }
+
   // 1. Heavy Shielded Bear in combat
   if (snap.phase === 'GBR_BREACH_COMBAT') {
     const shieldedBear = snap.enemies.find((e) => e.isGbr && e.kind === 'gbr_bear' && e.status === 'active' && e.shielded);
@@ -305,6 +341,17 @@ export function getDraftAdvice(
     .map((ln) => ln.split('|')[0])
     .join('\n')
     .toLowerCase();
+
+  if (snap.isBossLevel && snap.boss && snap.boss.hp > 0 && codeNoComments.trim().length > 0) {
+    const hasLoop = /(^|[^а-яёa-z_])нц([^а-яёa-z_]|$)/i.test(codeNoComments);
+    const hasIf = /(^|[^а-яёa-z_])если([^а-яёa-z_]|$)/i.test(codeNoComments);
+    if (!hasLoop || !hasIf) {
+      return {
+        text: 'Совет Старшего: на крыше РЭБ глушит одиночные шаги — объедини цикл «нц ... кц» и ветвление «если под прицелом то ... все».',
+        tone: 'amber',
+      };
+    }
+  }
 
   if (/(^|[^а-яёa-z_])закрасить([^а-яёa-z_]|$)/i.test(codeNoComments)) {
     return {

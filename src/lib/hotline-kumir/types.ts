@@ -21,6 +21,10 @@ export type ActionCommandKind =
   | 'THROW'
   | 'FINISH'
   | 'INTERACT'
+  | 'SHOOT'
+  | 'RELOAD'
+  | 'KNIFE'
+  | 'DODGE'
   | 'HELP';
 
 export type SensorKind =
@@ -35,7 +39,15 @@ export type SensorKind =
   | 'IS_ALARM'
   | 'GBR_INSIDE'
   | 'ENEMY_STUNNED'
-  | 'DASH_READY';
+  | 'DASH_READY'
+  | 'UNDER_FIRE'
+  | 'BOSS_VULNERABLE'
+  | 'BOSS_STUNNED'
+  | 'BOSS_SHIELDED'
+  | 'BOSS_IN_SIGHT'
+  | 'BOSS_ADJACENT'
+  | 'HAS_AMMO'
+  | 'DODGE_READY';
 
 export type BoolExprNode =
   | { kind: 'BINARY'; op: 'AND' | 'OR'; left: BoolExprNode; right: BoolExprNode; span: SourceSpan }
@@ -60,7 +72,8 @@ export type AlgoContractKind =
   | 'CONDITION'
   | 'WHILE_LOOP'
   | 'NESTED_LOOP_OR_IF'
-  | 'SUBPROGRAM_AND_LOGIC';
+  | 'SUBPROGRAM_AND_LOGIC'
+  | 'BOSS_REACTIVE_AI';
 
 export interface AlgoContractSpec {
   kind: AlgoContractKind;
@@ -108,7 +121,10 @@ export type KumirErrorCode =
   | 'E_RT_WALL_CRASH'
   | 'E_RT_NO_TERMINAL'
   | 'E_RT_DASH_COOLDOWN'
-  | 'E_RT_NO_TARGET';
+  | 'E_RT_NO_TARGET'
+  | 'E_RT_NO_WEAPON'
+  | 'E_RT_NO_AMMO'
+  | 'E_BOSS_REACTIVE_REQUIRED';
 
 export interface KumirError {
   code: KumirErrorCode;
@@ -134,7 +150,8 @@ export type LevelThemeId =
   | 'lobby_hall'
   | 'analytics_office'
   | 'server_hall'
-  | 'master_vault';
+  | 'master_vault'
+  | 'rooftop_boss';
 
 export type GamePhase =
   | 'BRIEFING'
@@ -143,6 +160,7 @@ export type GamePhase =
   | 'ALERT_DISPATCH'
   | 'ESCAPE_RACE'
   | 'GBR_BREACH_COMBAT'
+  | 'BOSS_COMBAT'
   | 'EXTRACTION'
   | 'MISSION_KO';
 
@@ -271,6 +289,66 @@ export interface PlayerState {
   dashCooldown: number;
   hp: number;
   stepsTaken: number;
+  ammo: number;
+  maxAmmo: number;
+  dodgeCooldown: number;
+  weaponsEnabled: boolean;
+}
+
+export type BossStance = 'BARRAGE' | 'OVERHEAT' | 'CHARGE_TELEGRAPH' | 'STAGGERED' | 'DEFEATED';
+
+export interface BossTelegraphCell {
+  x: number;
+  y: number;
+  kind: 'FIRE' | 'CHARGE' | 'TURRET';
+}
+
+export interface BossPylonState {
+  id: string;
+  x: number;
+  y: number;
+  active: boolean;
+  respawnTurns: number;
+}
+
+export interface BossTurretState {
+  id: string;
+  x: number;
+  y: number;
+  laneX: number;
+  active: boolean;
+}
+
+export interface BossState {
+  id: string;
+  name: string;
+  x: number;
+  y: number;
+  facing: Direction;
+  hp: number;
+  maxHp: number;
+  phase: 1 | 2 | 3;
+  stance: BossStance;
+  stanceTurnsLeft: number;
+  heat: number;
+  maxHeat: number;
+  shieldActive: boolean;
+  chargeDir: Direction | null;
+  telegraphCells: BossTelegraphCell[];
+  pylons: BossPylonState[];
+  turrets: BossTurretState[];
+}
+
+export interface BossLevelConfig {
+  bossId: string;
+  bossName: string;
+  startX: number;
+  startY: number;
+  maxHp: number;
+  playerMaxHp: number;
+  maxAmmo: number;
+  pylons: Array<{ id: string; x: number; y: number }>;
+  turrets: Array<{ id: string; x: number; y: number; laneX: number }>;
 }
 
 export type WorldEventType =
@@ -299,7 +377,20 @@ export type WorldEventType =
   | 'PLAYER_KO'
   | 'TURN_TIMEOUT'
   | 'ALGO_PERK'
-  | 'RADIO_INTERCEPT';
+  | 'RADIO_INTERCEPT'
+  | 'PLAYER_SHOT'
+  | 'PLAYER_RELOAD'
+  | 'KNIFE_SLASH'
+  | 'PLAYER_DODGE'
+  | 'BOSS_SHIELD_BLOCK'
+  | 'BOSS_HIT'
+  | 'BOSS_FIRE'
+  | 'BOSS_CHARGE'
+  | 'BOSS_STAGGER'
+  | 'BOSS_PHASE_SHIFT'
+  | 'BOSS_DEFEATED'
+  | 'PYLON_DESTROYED'
+  | 'COVER_DESTROYED';
 
 export interface WorldEvent {
   type: WorldEventType;
@@ -309,7 +400,10 @@ export interface WorldEvent {
   fromX?: number;
   fromY?: number;
   dir?: Direction;
+  beams?: Array<{ fromX: number; fromY: number; x: number; y: number; kind?: 'FIRE' | 'TURRET' }>;
   label?: string;
+  damage?: number;
+  blocked?: boolean;
   moodAfter: AudioMood;
 }
 
@@ -447,6 +541,8 @@ export interface LevelDefinition {
   }>;
   interactables?: InteractableDefinition[];
   hackArtifact?: ArtifactDefinition;
+  isBossLevel?: boolean;
+  bossConfig?: BossLevelConfig;
   linuxConfig: LinuxLevelConfig;
   scene: LevelScene;
 }
@@ -511,4 +607,6 @@ export interface WorldSnapshot {
   algoContractCompleted: boolean;
   lastAlgoPerkMessage: string | null;
   totalLocCount: number;
+  isBossLevel: boolean;
+  boss: BossState | null;
 }

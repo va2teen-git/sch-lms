@@ -12,6 +12,8 @@ import { createSeededPrng } from './prng.ts';
 import { buildArtifactFromInteractable, createStarterArtifacts } from './inventory-catalog.ts';
 import type {
   AudioMood,
+  BossState,
+  BossTelegraphCell,
   CameraState,
   Direction,
   DoorState,
@@ -135,6 +137,10 @@ export class HotlineGameEngine {
   private activeTurnMaxConsecutiveMove = 0;
   private activeTurnLoc = 0;
   private activeTurnFinalized = false;
+  private boss: BossState | null = null;
+  private dodgingThisTick = false;
+  private dodgeSetThisTick = false;
+  private bossTickCounter = 0;
 
   constructor(levelId: number, mask: MaskId = 'richard', seed = 1337) {
     this.levelDef = getHotlineLevel(levelId);
@@ -188,15 +194,47 @@ export class HotlineGameEngine {
       this.tiles.push(row);
     }
 
+    const bossCfg = this.levelDef.bossConfig;
+    const isBoss = Boolean(this.levelDef.isBossLevel && bossCfg);
+    if (isBoss) {
+      this.hackCompleted = true;
+    }
+
     this.player = {
       x: startX,
       y: startY,
-      facing: 'RIGHT',
+      facing: isBoss ? 'UP' : 'RIGHT',
       crouched: false,
       dashCooldown: 0,
-      hp: 3,
+      hp: isBoss && bossCfg ? bossCfg.playerMaxHp : 3,
       stepsTaken: 0,
+      ammo: isBoss && bossCfg ? bossCfg.maxAmmo : 0,
+      maxAmmo: isBoss && bossCfg ? bossCfg.maxAmmo : 0,
+      dodgeCooldown: 0,
+      weaponsEnabled: isBoss,
     };
+
+    if (isBoss && bossCfg) {
+      this.boss = {
+        id: bossCfg.bossId,
+        name: bossCfg.bossName,
+        x: bossCfg.startX,
+        y: bossCfg.startY,
+        facing: 'DOWN',
+        hp: bossCfg.maxHp,
+        maxHp: bossCfg.maxHp,
+        phase: 1,
+        stance: 'BARRAGE',
+        stanceTurnsLeft: 0,
+        heat: 0,
+        maxHeat: 3,
+        shieldActive: true,
+        chargeDir: null,
+        telegraphCells: [],
+        pylons: bossCfg.pylons.map((p) => ({ ...p, active: false, respawnTurns: 0 })),
+        turrets: bossCfg.turrets.map((t) => ({ ...t, active: false })),
+      };
+    }
 
     this.doors = this.levelDef.doors.map((d) => ({ ...d, open: false, broken: false }));
     this.cameras = this.levelDef.cameras.map((c) => ({
@@ -302,9 +340,13 @@ export class HotlineGameEngine {
     this.refreshTelegraphs();
   }
 
+  private isBossLevel(): boolean {
+    return Boolean(this.levelDef.isBossLevel && this.boss);
+  }
+
   startMission(): WorldSnapshot {
     if (this.phase === 'BRIEFING') {
-      this.phase = 'STEALTH';
+      this.phase = this.isBossLevel() ? 'BOSS_COMBAT' : 'STEALTH';
     }
     return this.getSnapshot();
   }
@@ -319,11 +361,13 @@ export class HotlineGameEngine {
   exitTerminal(): WorldSnapshot {
     if (this.phase === 'TERMINAL_HACK') {
       this.activeProgramGen = null;
-      this.phase = this.gbrSpawned
-        ? 'GBR_BREACH_COMBAT'
-        : this.alarmTriggered
-          ? 'ESCAPE_RACE'
-          : 'STEALTH';
+      this.phase = this.isBossLevel()
+        ? 'BOSS_COMBAT'
+        : this.gbrSpawned
+          ? 'GBR_BREACH_COMBAT'
+          : this.alarmTriggered
+            ? 'ESCAPE_RACE'
+            : 'STEALTH';
     }
     return this.getSnapshot();
   }
@@ -334,7 +378,7 @@ export class HotlineGameEngine {
 
   getAudioMood(): AudioMood {
     if (this.phase === 'BRIEFING') return 'SILENT';
-    if (this.phase === 'GBR_BREACH_COMBAT') return 'COMBAT';
+    if (this.phase === 'GBR_BREACH_COMBAT' || this.phase === 'BOSS_COMBAT') return 'COMBAT';
     if (this.alarmTriggered || this.phase === 'ALERT_DISPATCH' || this.phase === 'ESCAPE_RACE') {
       return 'ALERT';
     }
@@ -342,6 +386,9 @@ export class HotlineGameEngine {
   }
 
   isExitUnlocked(): boolean {
+    if (this.isBossLevel() && this.boss) {
+      return this.boss.hp <= 0;
+    }
     if (!this.hackCompleted) return false;
     for (const k of this.requiredPaintKeys) {
       if (!this.paintedSet.has(k)) return false;
@@ -487,7 +534,63 @@ export class HotlineGameEngine {
         return true;
       }
     }
+    if (this.boss && this.boss.hp > 0) {
+      if (this.boss.x === x && this.boss.y === y) return true;
+      if (this.boss.telegraphCells.some((c) => c.x === x && c.y === y)) return true;
+    }
     return false;
+  }
+
+  private blocksLos(x: number, y: number): boolean {
+    if (!this.inBounds(x, y)) return true;
+    const t = this.tiles[y][x];
+    if (t === 'WALL' || t === 'WINDOW') return true;
+    if (this.doors.some((d) => d.x === x && d.y === y && !d.open)) return true;
+    return false;
+  }
+
+  private hasBossLineOfSight(dir?: Direction, maxRange = 9): boolean {
+    if (!this.boss || this.boss.hp <= 0) return false;
+    const dirs = dir ? [dir] : ALL_DIRS;
+    for (const dKey of dirs) {
+      const d = DIR_DELTAS[dKey];
+      for (let dist = 1; dist <= maxRange; dist++) {
+        const cx = this.player.x + d.dx * dist;
+        const cy = this.player.y + d.dy * dist;
+        if (this.blocksLos(cx, cy)) break;
+        if (this.boss.x === cx && this.boss.y === cy) return true;
+      }
+    }
+    return false;
+  }
+
+  private resolveCombatAimDir(explicit: Direction | undefined, mode: 'shoot' | 'knife'): Direction {
+    if (explicit) return explicit;
+    if (this.boss && this.boss.hp > 0) {
+      if (mode === 'knife') {
+        for (const dir of [this.player.facing, ...ALL_DIRS.filter((d) => d !== this.player.facing)]) {
+          const d = DIR_DELTAS[dir];
+          if (this.boss.x === this.player.x + d.dx && this.boss.y === this.player.y + d.dy) return dir;
+          if (this.boss.pylons.some((p) => p.active && p.x === this.player.x + d.dx && p.y === this.player.y + d.dy)) {
+            return dir;
+          }
+        }
+      } else {
+        for (const dir of [this.player.facing, ...ALL_DIRS.filter((d) => d !== this.player.facing)]) {
+          if (this.hasBossLineOfSight(dir, 9)) return dir;
+        }
+        for (const dir of [this.player.facing, ...ALL_DIRS.filter((d) => d !== this.player.facing)]) {
+          const d = DIR_DELTAS[dir];
+          for (let dist = 1; dist <= 9; dist++) {
+            const cx = this.player.x + d.dx * dist;
+            const cy = this.player.y + d.dy * dist;
+            if (this.blocksLos(cx, cy)) break;
+            if (this.boss.pylons.some((p) => p.active && p.x === cx && p.y === cy)) return dir;
+          }
+        }
+      }
+    }
+    return this.player.facing;
   }
 
   private findInteractableTarget(explicit?: Direction): InteractableState | undefined {
@@ -642,12 +745,45 @@ export class HotlineGameEngine {
             return this.gbrSpawned;
           case 'DASH_READY':
             return this.player.dashCooldown === 0;
+          case 'UNDER_FIRE':
+            return Boolean(
+              this.boss &&
+                this.boss.hp > 0 &&
+                this.boss.telegraphCells.some((c) => c.x === this.player.x && c.y === this.player.y)
+            );
+          case 'BOSS_VULNERABLE':
+            return Boolean(
+              this.boss &&
+                this.boss.hp > 0 &&
+                (this.boss.stance === 'OVERHEAT' || this.boss.stance === 'STAGGERED' || !this.boss.shieldActive)
+            );
+          case 'BOSS_STUNNED':
+            return Boolean(this.boss && this.boss.hp > 0 && this.boss.stance === 'STAGGERED');
+          case 'BOSS_SHIELDED':
+            return Boolean(this.boss && this.boss.hp > 0 && this.boss.shieldActive);
+          case 'BOSS_IN_SIGHT': {
+            if (!this.boss || this.boss.hp <= 0) return false;
+            if (!dir || dir === 'ANY') return this.hasBossLineOfSight(undefined, 9);
+            if (dir === 'FRONT') return this.hasBossLineOfSight(this.player.facing, 9);
+            return this.hasBossLineOfSight(dir, 9);
+          }
+          case 'BOSS_ADJACENT':
+            return Boolean(
+              this.boss &&
+                this.boss.hp > 0 &&
+                manhattan(this.player.x, this.player.y, this.boss.x, this.boss.y) === 1
+            );
+          case 'HAS_AMMO':
+            return this.player.ammo > 0;
+          case 'DODGE_READY':
+            return this.player.dodgeCooldown === 0;
         }
       },
     };
   }
 
   private triggerAlarm(reason: string, events: WorldEvent[]): void {
+    if (this.isBossLevel()) return;
     if (this.alarmTriggered) return;
     this.alarmTriggered = true;
     this.alarmReason = reason;
@@ -668,6 +804,7 @@ export class HotlineGameEngine {
   }
 
   private spawnGbrSquad(events: WorldEvent[]): void {
+    if (this.isBossLevel()) return;
     if (this.gbrSpawned) return;
     this.gbrSpawned = true;
     this.phase = 'GBR_BREACH_COMBAT';
@@ -799,6 +936,9 @@ export class HotlineGameEngine {
   }
 
   private refreshTelegraphs(): void {
+    if (this.isBossLevel()) {
+      this.computeBossTelegraphs();
+    }
     for (const e of this.enemies) {
       if (e.status !== 'active' || e.distractedTurns > 0) {
         e.telegraphNext = null;
@@ -935,11 +1075,458 @@ export class HotlineGameEngine {
         label: 'Боец бригады синдиката перехватил агента',
         moodAfter: this.getAudioMood(),
       });
+    } else if (this.isBossLevel()) {
+      this.advanceBossTick(events);
     } else {
       this.checkEnvironmentDetection(events);
     }
 
+    if (!this.dodgeSetThisTick && this.player.dodgeCooldown > 0) {
+      this.player.dodgeCooldown--;
+    }
+    this.dodgingThisTick = false;
+    this.dodgeSetThisTick = false;
+
     this.refreshTelegraphs();
+  }
+
+  private pickBossChargeDir(): Direction {
+    if (!this.boss) return 'DOWN';
+    const dx = this.player.x - this.boss.x;
+    const dy = this.player.y - this.boss.y;
+    const primary: Direction =
+      Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
+    const secondary: Direction =
+      Math.abs(dx) >= Math.abs(dy) ? (dy >= 0 ? 'DOWN' : 'UP') : dx >= 0 ? 'RIGHT' : 'LEFT';
+    const candidates: Direction[] = [primary, secondary, ...ALL_DIRS.filter((d) => d !== primary && d !== secondary)];
+    for (const dir of candidates) {
+      const delta = DIR_DELTAS[dir];
+      const nx = this.boss.x + delta.dx;
+      const ny = this.boss.y + delta.dy;
+      if (!this.blocksLos(nx, ny)) return dir;
+    }
+    return primary;
+  }
+
+  private hasDirectLos(ax: number, ay: number, bx: number, by: number): boolean {
+    if (ax !== bx && ay !== by) return false;
+    const dx = Math.sign(bx - ax);
+    const dy = Math.sign(by - ay);
+    let cx = ax + dx;
+    let cy = ay + dy;
+    while (cx !== bx || cy !== by) {
+      if (this.blocksLos(cx, cy)) return false;
+      cx += dx;
+      cy += dy;
+    }
+    return true;
+  }
+
+  private moveBossOneStep(): void {
+    if (!this.boss || this.boss.hp <= 0) return;
+    const boss = this.boss;
+    const idealMin = boss.phase === 1 ? 3 : 2;
+    const idealMax = boss.phase === 1 ? 5 : 4;
+    const bfsStep = this.bfsNextStep(boss.x, boss.y, this.player.x, this.player.y);
+    let bestX = boss.x;
+    let bestY = boss.y;
+    let bestScore = Infinity;
+
+    const options: Array<{ x: number; y: number }> = [{ x: boss.x, y: boss.y }];
+    for (const dir of ALL_DIRS) {
+      const d = DIR_DELTAS[dir];
+      options.push({ x: boss.x + d.dx, y: boss.y + d.dy });
+    }
+
+    for (const opt of options) {
+      if (this.blocksLos(opt.x, opt.y)) continue;
+      if (opt.x === this.player.x && opt.y === this.player.y) continue;
+      if (opt.x === this.exitPos.x && opt.y === this.exitPos.y) continue;
+      if (boss.pylons.some((p) => p.x === opt.x && p.y === opt.y)) continue;
+      if (boss.turrets.some((t) => t.x === opt.x && t.y === opt.y)) continue;
+
+      const dist = manhattan(opt.x, opt.y, this.player.x, this.player.y);
+      let penalty = 0;
+      if (dist < idealMin) penalty += (idealMin - dist) * 6;
+      if (dist > idealMax) penalty += (dist - idealMax) * 4;
+      const clearLos = this.hasDirectLos(opt.x, opt.y, this.player.x, this.player.y);
+      if (clearLos) {
+        penalty -= 8;
+      } else if (bfsStep && opt.x === bfsStep.x && opt.y === bfsStep.y) {
+        penalty -= 5;
+      }
+      const centerDist = manhattan(opt.x, opt.y, Math.floor(this.width / 2), Math.floor(this.height / 2));
+      const score = penalty + centerDist * 0.25 + this.prng() * 0.3;
+      if (score < bestScore) {
+        bestScore = score;
+        bestX = opt.x;
+        bestY = opt.y;
+      }
+    }
+
+    boss.x = bestX;
+    boss.y = bestY;
+  }
+
+  private computeBossTelegraphs(): void {
+    if (!this.boss) return;
+    const boss = this.boss;
+    boss.telegraphCells = [];
+    if (boss.hp <= 0 || boss.stance === 'OVERHEAT' || boss.stance === 'STAGGERED' || boss.stance === 'DEFEATED') {
+      return;
+    }
+
+    const dx = this.player.x - boss.x;
+    const dy = this.player.y - boss.y;
+    boss.facing = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
+
+    if (boss.stance === 'CHARGE_TELEGRAPH' && boss.chargeDir) {
+      const d = DIR_DELTAS[boss.chargeDir];
+      for (let step = 1; step <= 5; step++) {
+        const cx = boss.x + d.dx * step;
+        const cy = boss.y + d.dy * step;
+        if (this.blocksLos(cx, cy)) break;
+        boss.telegraphCells.push({ x: cx, y: cy, kind: 'CHARGE' });
+      }
+      return;
+    }
+
+    const cellMap = new Map<string, BossTelegraphCell>();
+    const addCell = (x: number, y: number, kind: BossTelegraphCell['kind']) => {
+      if (!this.inBounds(x, y)) return;
+      const k = `${x},${y}`;
+      const existing = cellMap.get(k);
+      if (!existing || kind === 'CHARGE' || (kind === 'TURRET' && existing.kind === 'FIRE')) {
+        cellMap.set(k, { x, y, kind });
+      }
+    };
+
+    const traceRay = (sx: number, sy: number, dir: Direction, maxLen: number, kind: BossTelegraphCell['kind']) => {
+      const d = DIR_DELTAS[dir];
+      for (let step = 1; step <= maxLen; step++) {
+        const cx = sx + d.dx * step;
+        const cy = sy + d.dy * step;
+        if (this.blocksLos(cx, cy)) break;
+        addCell(cx, cy, kind);
+      }
+    };
+
+    const fDelta = DIR_DELTAS[boss.facing];
+    const perpX = fDelta.dy !== 0 ? 1 : 0;
+    const perpY = fDelta.dx !== 0 ? 1 : 0;
+
+    if (boss.phase === 1) {
+      const perpDiff = perpX !== 0 ? this.player.x - boss.x : this.player.y - boss.y;
+      const shift =
+        perpDiff !== 0 && this.prng() < 0.65
+          ? Math.sign(perpDiff)
+          : perpDiff === 0 && this.prng() < 0.35
+            ? this.prng() < 0.5
+              ? -1
+              : 1
+            : 0;
+      const ox = boss.x + perpX * shift;
+      const oy = boss.y + perpY * shift;
+      if (!this.blocksLos(ox, oy)) {
+        traceRay(ox, oy, boss.facing, 13, 'FIRE');
+      } else {
+        traceRay(boss.x, boss.y, boss.facing, 13, 'FIRE');
+      }
+    } else if (boss.heat === 0) {
+      // Opening shot of Phase 2/3 cycle: fast 1-lane aimed beam (+ alternating turret in Phase 3)
+      traceRay(boss.x, boss.y, boss.facing, 13, 'FIRE');
+      if (boss.phase === 3) {
+        const activeTurrets = boss.turrets.filter((t) => t.active);
+        if (activeTurrets.length > 0) {
+          const turret = activeTurrets[this.bossTickCounter % activeTurrets.length];
+          traceRay(turret.laneX, 1, 'DOWN', 13, 'TURRET');
+        }
+      }
+    } else {
+      // Heavy 3-lane wide barrage (requires 2-tile dodge or pillar cover!)
+      for (const off of [-1, 0, 1]) {
+        const ox = boss.x + perpX * off;
+        const oy = boss.y + perpY * off;
+        if (!this.blocksLos(ox, oy)) {
+          traceRay(ox, oy, boss.facing, 13, 'FIRE');
+        }
+      }
+      if (boss.phase === 3) {
+        const sweepDir: Direction =
+          fDelta.dy !== 0 ? (dx >= 0 ? 'RIGHT' : 'LEFT') : dy >= 0 ? 'DOWN' : 'UP';
+        traceRay(boss.x, boss.y, sweepDir, 13, 'FIRE');
+
+        const activeTurrets = boss.turrets.filter((t) => t.active);
+        if (activeTurrets.length > 0) {
+          const turret = activeTurrets[this.bossTickCounter % activeTurrets.length];
+          traceRay(turret.laneX, 1, 'DOWN', 13, 'TURRET');
+        }
+      }
+    }
+
+    boss.telegraphCells = Array.from(cellMap.values());
+  }
+
+  private checkBossPhaseTransition(events: WorldEvent[]): void {
+    if (!this.boss) return;
+    const boss = this.boss;
+    if (boss.hp <= 0) {
+      boss.hp = 0;
+      boss.stance = 'DEFEATED';
+      boss.shieldActive = false;
+      boss.chargeDir = null;
+      boss.telegraphCells = [];
+      for (const p of boss.pylons) p.active = false;
+      for (const t of boss.turrets) t.active = false;
+      events.push({
+        type: 'BOSS_DEFEATED',
+        x: boss.x,
+        y: boss.y,
+        label: `${boss.name} повержен! Шлюз эвакуации (E) открыт!`,
+        moodAfter: this.getAudioMood(),
+      });
+      return;
+    }
+
+    if (boss.phase === 1 && boss.hp <= 10) {
+      boss.phase = 2;
+      boss.stance = 'BARRAGE';
+      boss.stanceTurnsLeft = 0;
+      boss.heat = 0;
+      boss.maxHeat = 2;
+      boss.shieldActive = true;
+      boss.chargeDir = null;
+      for (const p of boss.pylons) {
+        p.active = true;
+        p.respawnTurns = 0;
+      }
+      events.push({
+        type: 'BOSS_PHASE_SHIFT',
+        x: boss.x,
+        y: boss.y,
+        label: 'ФАЗА 2: ЩИТ И ТАРАН! Отстреливай пилоны (P) или подставляй колонны под таран!',
+        moodAfter: this.getAudioMood(),
+      });
+    }
+
+    if (boss.phase === 2 && boss.hp <= 5) {
+      boss.phase = 3;
+      boss.stance = 'BARRAGE';
+      boss.stanceTurnsLeft = 0;
+      boss.heat = 0;
+      boss.maxHeat = 2;
+      boss.shieldActive = true;
+      boss.chargeDir = null;
+      for (let y = 0; y < this.height; y++) {
+        for (let x = 0; x < this.width; x++) {
+          if (this.tiles[y][x] === 'COVER') {
+            this.tiles[y][x] = 'FLOOR';
+          }
+        }
+      }
+      for (const p of boss.pylons) {
+        p.active = true;
+        p.respawnTurns = 0;
+      }
+      for (const t of boss.turrets) {
+        t.active = true;
+      }
+      events.push({
+        type: 'COVER_DESTROYED',
+        x: boss.x,
+        y: boss.y,
+        label: 'Укрытия на крыше разрушены ударной волной!',
+        moodAfter: this.getAudioMood(),
+      });
+      events.push({
+        type: 'BOSS_PHASE_SHIFT',
+        x: boss.x,
+        y: boss.y,
+        label: 'ФАЗА 3: КРАСНЫЙ ПРОТОКОЛ! Активированы турели крыши — используй уворот с проверкой направлений!',
+        moodAfter: this.getAudioMood(),
+      });
+    }
+  }
+
+  private advanceBossTick(events: WorldEvent[]): void {
+    if (!this.boss || this.boss.hp <= 0) return;
+    const boss = this.boss;
+    this.bossTickCounter++;
+
+    for (const p of boss.pylons) {
+      if (!p.active && p.respawnTurns > 0) {
+        p.respawnTurns--;
+        if (p.respawnTurns === 0 && boss.phase >= 2) {
+          p.active = true;
+        }
+      }
+    }
+
+    let resolvedCharge = false;
+    if (boss.stance === 'CHARGE_TELEGRAPH' && boss.chargeDir) {
+      resolvedCharge = true;
+      const dir = boss.chargeDir;
+      const d = DIR_DELTAS[dir];
+      const startX = boss.x;
+      const startY = boss.y;
+      let crashedWall = false;
+
+      for (let step = 1; step <= 5; step++) {
+        const nx = boss.x + d.dx;
+        const ny = boss.y + d.dy;
+        if (this.blocksLos(nx, ny)) {
+          crashedWall = true;
+          break;
+        }
+        if (nx === this.player.x && ny === this.player.y) {
+          if (!this.dodgingThisTick) {
+            this.player.hp--;
+            events.push({
+              type: 'ENEMY_ATTACK',
+              x: this.player.x,
+              y: this.player.y,
+              label: 'Сокрушительный таран Железного Архитектора!',
+              moodAfter: this.getAudioMood(),
+            });
+            break;
+          }
+          if (!this.blocksLos(nx + d.dx, ny + d.dy)) {
+            boss.x = nx + d.dx;
+            boss.y = ny + d.dy;
+            step++;
+            continue;
+          }
+          break;
+        }
+        boss.x = nx;
+        boss.y = ny;
+      }
+
+      events.push({
+        type: 'BOSS_CHARGE',
+        fromX: startX,
+        fromY: startY,
+        x: boss.x,
+        y: boss.y,
+        dir,
+        moodAfter: this.getAudioMood(),
+      });
+
+      boss.chargeDir = null;
+      boss.telegraphCells = [];
+      if (crashedWall) {
+        boss.stance = 'STAGGERED';
+        boss.stanceTurnsLeft = 2;
+        boss.shieldActive = false;
+        events.push({
+          type: 'BOSS_STAGGER',
+          x: boss.x,
+          y: boss.y,
+          label: 'Босс врезался в опору! ОГЛУШЕНИЕ (2 такта) — бей ножом для 3× крита!',
+          moodAfter: this.getAudioMood(),
+        });
+      } else {
+        boss.stance = 'OVERHEAT';
+        boss.stanceTurnsLeft = 2;
+        boss.shieldActive = false;
+      }
+    } else if (boss.telegraphCells.length > 0) {
+      const beams: Array<{ fromX: number; fromY: number; x: number; y: number; kind?: 'FIRE' | 'TURRET' }> = [];
+      const fireByLane = new Map<number, { x: number; y: number; dist: number }>();
+      const horizontalBoss = boss.facing === 'E' || boss.facing === 'W';
+      for (const cell of boss.telegraphCells) {
+        if (cell.kind === 'FIRE') {
+          const laneKey = horizontalBoss ? cell.y : cell.x;
+          const dist = Math.abs(cell.x - boss.x) + Math.abs(cell.y - boss.y);
+          const prev = fireByLane.get(laneKey);
+          if (!prev || dist > prev.dist) {
+            fireByLane.set(laneKey, { x: cell.x, y: cell.y, dist });
+          }
+        }
+      }
+      for (const far of fireByLane.values()) {
+        const originX = horizontalBoss ? boss.x : far.x;
+        const originY = horizontalBoss ? far.y : boss.y;
+        beams.push({ fromX: originX, fromY: originY, x: far.x, y: far.y, kind: 'FIRE' });
+      }
+      for (const turret of boss.turrets) {
+        if (!turret.active) continue;
+        let farTurret: { x: number; y: number; dist: number } | null = null;
+        for (const cell of boss.telegraphCells) {
+          if (cell.kind === 'TURRET' && cell.x === turret.x) {
+            const dist = Math.abs(cell.y - turret.y);
+            if (!farTurret || dist > farTurret.dist) {
+              farTurret = { x: cell.x, y: cell.y, dist };
+            }
+          }
+        }
+        if (farTurret) {
+          beams.push({ fromX: turret.x, fromY: turret.y, x: farTurret.x, y: farTurret.y, kind: 'TURRET' });
+        }
+      }
+      events.push({
+        type: 'BOSS_FIRE',
+        fromX: boss.x,
+        fromY: boss.y,
+        x: this.player.x,
+        y: this.player.y,
+        dir: boss.facing,
+        beams: beams.length > 0 ? beams : undefined,
+        moodAfter: this.getAudioMood(),
+      });
+      const hitCell = boss.telegraphCells.find((c) => c.x === this.player.x && c.y === this.player.y);
+      if (hitCell) {
+        const covered =
+          this.player.crouched &&
+          this.isNearCover(this.player.x, this.player.y) &&
+          hitCell.kind === 'FIRE';
+        if (!this.dodgingThisTick && !covered) {
+          this.player.hp--;
+          events.push({
+            type: 'ENEMY_ATTACK',
+            x: this.player.x,
+            y: this.player.y,
+            label: hitCell.kind === 'TURRET' ? 'Попадание настенной турели!' : 'Боец попал под залп босса!',
+            moodAfter: this.getAudioMood(),
+          });
+        }
+      }
+    }
+
+    if (!resolvedCharge) {
+      if (boss.stance === 'OVERHEAT' || boss.stance === 'STAGGERED') {
+        boss.stanceTurnsLeft--;
+        if (boss.stanceTurnsLeft <= 0) {
+          boss.stance = 'BARRAGE';
+          boss.heat = 0;
+          boss.shieldActive = boss.phase === 1 || boss.pylons.some((p) => p.active);
+        }
+      } else if (boss.stance === 'BARRAGE') {
+        boss.heat++;
+        if (boss.phase === 1 && boss.heat >= 3) {
+          boss.stance = 'OVERHEAT';
+          boss.stanceTurnsLeft = 2;
+          boss.shieldActive = false;
+        } else if (boss.phase >= 2 && boss.heat >= 2) {
+          boss.stance = 'CHARGE_TELEGRAPH';
+          boss.chargeDir = this.pickBossChargeDir();
+        } else {
+          this.moveBossOneStep();
+        }
+      }
+    }
+
+    if (this.player.hp <= 0) {
+      this.player.hp = 0;
+      this.phase = 'MISSION_KO';
+      events.push({
+        type: 'PLAYER_KO',
+        x: this.player.x,
+        y: this.player.y,
+        label: 'Боец пал в схватке с Железным Архитектором',
+        moodAfter: this.getAudioMood(),
+      });
+    }
   }
 
   private checkEnvironmentDetection(events: WorldEvent[]): void {
@@ -983,6 +1570,8 @@ export class HotlineGameEngine {
         return this.effectiveNestedLoopCondition;
       case 'SUBPROGRAM_AND_LOGIC':
         return this.effectiveSubprogram && (this.effectiveRepeat || this.effectiveWhile || this.effectiveCondition);
+      case 'BOSS_REACTIVE_AI':
+        return (this.effectiveRepeat || this.effectiveWhile) && this.effectiveCondition;
     }
   }
 
@@ -1065,6 +1654,15 @@ export class HotlineGameEngine {
       }
     }
 
+    if (this.isBossLevel() && this.boss && this.boss.hp > 0) {
+      this.boss.heat = 0;
+      this.boss.stance = 'BARRAGE';
+      this.boss.stanceTurnsLeft = 0;
+      this.boss.chargeDir = null;
+      this.boss.shieldActive = this.boss.phase === 1 || this.boss.pylons.some((p) => p.active);
+      this.computeBossTelegraphs();
+    }
+
     return skipEtaDecrement;
   }
 
@@ -1077,7 +1675,12 @@ export class HotlineGameEngine {
     let styleBonus = 500;
     let alarmPenalty = 0;
 
-    if (this.gbrSpawned) {
+    if (this.isBossLevel()) {
+      styleBadge = 'COMBAT';
+      outcomeBranch = 'combat_gbr';
+      styleBonus = 500;
+      alarmPenalty = 0;
+    } else if (this.gbrSpawned) {
       styleBadge = 'COMBAT';
       outcomeBranch = 'combat_gbr';
       styleBonus = 300;
@@ -1254,6 +1857,40 @@ export class HotlineGameEngine {
     if (!compiled.ok) {
       this.lastError = compiled.errors[0];
       return compiled;
+    }
+
+    if (this.isBossLevel() && this.boss && this.boss.hp > 0) {
+      const entryKey = compiled.program.entryAlg.trim().toLowerCase().replace(/ё/g, 'е');
+      const entryAlg = compiled.program.algorithms[entryKey];
+      const isPureHelp =
+        entryAlg &&
+        entryAlg.body.length === 1 &&
+        entryAlg.body[0].kind === 'ACTION' &&
+        entryAlg.body[0].action === 'HELP';
+
+      const hasLoopOf3Plus = (stmts: ProgramNode['algorithms'][string]['body']): boolean =>
+        stmts.some((s) => {
+          if (s.kind === 'WHILE') return s.body.length > 0;
+          if (s.kind === 'REPEAT') return (s.count >= 3 && s.body.length > 0) || hasLoopOf3Plus(s.body);
+          if (s.kind === 'IF') {
+            return hasLoopOf3Plus(s.thenBranch) || Boolean(s.elseBranch && hasLoopOf3Plus(s.elseBranch));
+          }
+          return false;
+        });
+
+      const hasReactiveLoop = Object.values(compiled.program.algorithms).some((alg) => hasLoopOf3Plus(alg.body));
+      if (!isPureHelp && (!compiled.program.usedLoops || !compiled.program.usedConditions || !hasReactiveLoop)) {
+        const err: KumirError = {
+          code: 'E_BOSS_REACTIVE_REQUIRED',
+          line: 1,
+          column: 1,
+          messageRu:
+            'РЭБ крыши глушит одиночные команды и слепые циклы! Напиши цикл (минимум «нц 3 раз» или «нц пока») с ветвлением «если ... то ... все».',
+          isFatalToTurn: true,
+        };
+        this.lastError = err;
+        return { ok: false, errors: [err] };
+      }
     }
 
     this.lastLocCount = compiled.program.locCount;
@@ -1441,15 +2078,16 @@ export class HotlineGameEngine {
             true
           );
         }
+        const bossAtTarget = this.boss && this.boss.hp > 0 && this.boss.x === nx && this.boss.y === ny;
         const enemyAtTarget = this.enemies.find((e) => e.x === nx && e.y === ny && e.status === 'active');
-        if (enemyAtTarget) {
-          // Stepping directly into an active enemy stuns/alerts or triggers melee contact
+        if (enemyAtTarget || bossAtTarget) {
+          // Stepping directly into an active enemy or boss triggers melee contact
           this.player.hp--;
           events.push({
             type: 'ENEMY_ATTACK',
             x: nx,
             y: ny,
-            label: `Столкновение с ${enemyAtTarget.kind}`,
+            label: bossAtTarget ? `Столкновение с ${this.boss!.name}` : `Столкновение с ${enemyAtTarget!.kind}`,
             moodAfter: this.getAudioMood(),
           });
           if (this.player.hp <= 0) {
@@ -1495,9 +2133,9 @@ export class HotlineGameEngine {
         for (let step = 0; step < 2; step++) {
           const nx = this.player.x + delta.dx;
           const ny = this.player.y + delta.dy;
-          if (!this.isPassable(nx, ny)) {
+          if (!this.isPassable(nx, ny) || (this.boss && this.boss.hp > 0 && this.boss.x === nx && this.boss.y === ny)) {
             if (moved === 0) {
-              return failTurn('E_RT_WALL_CRASH', `Строка ${req.line}: «рывок» невозможен — впереди стена.`, true);
+              return failTurn('E_RT_WALL_CRASH', `Строка ${req.line}: «рывок» невозможен — впереди препятствие.`, true);
             }
             break;
           }
@@ -1547,6 +2185,254 @@ export class HotlineGameEngine {
           x: this.player.x,
           y: this.player.y,
           label: relayMsg,
+          moodAfter: this.getAudioMood(),
+        });
+        break;
+      }
+
+      case 'SHOOT': {
+        if (!this.player.weaponsEnabled) {
+          return failTurn(
+            'E_RT_NO_WEAPON',
+            `Строка ${req.line}: импульсный пистолет выдаётся только на финальном штурме крыши (Уровень 6).`
+          );
+        }
+        if (this.player.ammo <= 0) {
+          return failTurn(
+            'E_RT_NO_AMMO',
+            `Строка ${req.line}: обойма пуста! Выполни «перезарядка» или атакуй «нож» вплотную (+2 патрона).`
+          );
+        }
+        const dir = this.resolveCombatAimDir(req.dir, 'shoot');
+        this.player.facing = dir;
+        this.player.crouched = false;
+        this.player.ammo--;
+
+        const d = DIR_DELTAS[dir];
+        let endX = this.player.x;
+        let endY = this.player.y;
+        let hitPylon = null as typeof this.boss extends null ? never : NonNullable<typeof this.boss>['pylons'][number] | null;
+        let hitBoss = false;
+
+        for (let dist = 1; dist <= 9; dist++) {
+          const cx = this.player.x + d.dx * dist;
+          const cy = this.player.y + d.dy * dist;
+          if (this.blocksLos(cx, cy)) break;
+          endX = cx;
+          endY = cy;
+          if (this.boss && this.boss.hp > 0) {
+            const pylon = this.boss.pylons.find((p) => p.active && p.x === cx && p.y === cy);
+            if (pylon) {
+              hitPylon = pylon;
+              break;
+            }
+            if (this.boss.x === cx && this.boss.y === cy) {
+              hitBoss = true;
+              break;
+            }
+          }
+        }
+
+        events.push({
+          type: 'PLAYER_SHOT',
+          line: req.line,
+          fromX: this.player.x,
+          fromY: this.player.y,
+          x: endX,
+          y: endY,
+          dir,
+          moodAfter: this.getAudioMood(),
+        });
+
+        if (hitPylon && this.boss) {
+          hitPylon.active = false;
+          hitPylon.respawnTurns = 5;
+          this.boss.shieldActive = false;
+          events.push({
+            type: 'PYLON_DESTROYED',
+            line: req.line,
+            x: hitPylon.x,
+            y: hitPylon.y,
+            label: 'Энергопилон сбит — щит босса отключён!',
+            moodAfter: this.getAudioMood(),
+          });
+        } else if (hitBoss && this.boss) {
+          const shieldBlocks =
+            this.boss.shieldActive &&
+            this.boss.stance !== 'OVERHEAT' &&
+            this.boss.stance !== 'STAGGERED';
+          if (shieldBlocks) {
+            events.push({
+              type: 'BOSS_SHIELD_BLOCK',
+              line: req.line,
+              x: this.boss.x,
+              y: this.boss.y,
+              blocked: true,
+              label: 'Рикошет от щита босса! Жди перегрева, бей ножом или сбей пилон.',
+              moodAfter: this.getAudioMood(),
+            });
+          } else {
+            this.boss.hp = Math.max(0, this.boss.hp - 1);
+            events.push({
+              type: 'BOSS_HIT',
+              line: req.line,
+              x: this.boss.x,
+              y: this.boss.y,
+              damage: 1,
+              label: `Попадание из пистолета (−1 HP, осталось ${this.boss.hp}/${this.boss.maxHp})`,
+              moodAfter: this.getAudioMood(),
+            });
+            this.checkBossPhaseTransition(events);
+          }
+        }
+        break;
+      }
+
+      case 'RELOAD': {
+        if (!this.player.weaponsEnabled) {
+          return failTurn(
+            'E_RT_NO_WEAPON',
+            `Строка ${req.line}: перезарядка доступна только с боевым комплектом на Уровне 6.`
+          );
+        }
+        this.player.ammo = this.player.maxAmmo;
+        events.push({
+          type: 'PLAYER_RELOAD',
+          line: req.line,
+          x: this.player.x,
+          y: this.player.y,
+          label: `Обойма перезаряжена (${this.player.ammo}/${this.player.maxAmmo})`,
+          moodAfter: this.getAudioMood(),
+        });
+        break;
+      }
+
+      case 'KNIFE': {
+        if (!this.player.weaponsEnabled) {
+          return failTurn(
+            'E_RT_NO_WEAPON',
+            `Строка ${req.line}: тактический нож доступен только на финальном штурме (Уровень 6).`
+          );
+        }
+        const dir = this.resolveCombatAimDir(req.dir, 'knife');
+        this.player.facing = dir;
+        this.player.crouched = false;
+        const d = DIR_DELTAS[dir];
+        const tx = this.player.x + d.dx;
+        const ty = this.player.y + d.dy;
+
+        events.push({
+          type: 'KNIFE_SLASH',
+          line: req.line,
+          fromX: this.player.x,
+          fromY: this.player.y,
+          x: tx,
+          y: ty,
+          dir,
+          moodAfter: this.getAudioMood(),
+        });
+
+        if (this.boss && this.boss.hp > 0) {
+          const hitPylon = this.boss.pylons.find((p) => p.active && p.x === tx && p.y === ty);
+          if (hitPylon) {
+            hitPylon.active = false;
+            hitPylon.respawnTurns = 5;
+            this.boss.shieldActive = false;
+            events.push({
+              type: 'PYLON_DESTROYED',
+              line: req.line,
+              x: hitPylon.x,
+              y: hitPylon.y,
+              label: 'Энергопилон перерезан ножом — щит босса снят!',
+              moodAfter: this.getAudioMood(),
+            });
+            break;
+          }
+
+          if (this.boss.x === tx && this.boss.y === ty) {
+            const dmg =
+              this.boss.stance === 'STAGGERED' ? 3 : this.boss.stance === 'OVERHEAT' ? 2 : 1;
+            const ammoGain = dmg >= 2 ? 2 : 1;
+            if (this.boss.shieldActive) {
+              this.boss.shieldActive = false;
+            }
+            this.boss.hp = Math.max(0, this.boss.hp - dmg);
+            this.player.ammo = Math.min(this.player.maxAmmo, this.player.ammo + ammoGain);
+            events.push({
+              type: 'BOSS_HIT',
+              line: req.line,
+              x: this.boss.x,
+              y: this.boss.y,
+              damage: dmg,
+              label: `Удар ножом (−${dmg} HP, +${ammoGain} патр., осталось ${this.boss.hp}/${this.boss.maxHp})`,
+              moodAfter: this.getAudioMood(),
+            });
+            this.checkBossPhaseTransition(events);
+          }
+        }
+        break;
+      }
+
+      case 'DODGE': {
+        if (!this.player.weaponsEnabled) {
+          return failTurn(
+            'E_RT_NO_WEAPON',
+            `Строка ${req.line}: перекат-уворот используется на Уровне 6; на уровнях 1–5 применяй «рывок».`
+          );
+        }
+        const dir = req.dir || this.player.facing;
+        this.player.facing = dir;
+        this.player.crouched = false;
+        const delta = DIR_DELTAS[dir];
+        const fromX = this.player.x;
+        const fromY = this.player.y;
+
+        if (this.player.dodgeCooldown > 0) {
+          const nx = this.player.x + delta.dx;
+          const ny = this.player.y + delta.dy;
+          const bossHere = this.boss && this.boss.hp > 0 && this.boss.x === nx && this.boss.y === ny;
+          if (this.isPassable(nx, ny) && !bossHere) {
+            this.player.x = nx;
+            this.player.y = ny;
+            this.player.stepsTaken++;
+          }
+          events.push({
+            type: 'ROBOT_MOVED',
+            line: req.line,
+            fromX,
+            fromY,
+            x: this.player.x,
+            y: this.player.y,
+            dir,
+            label: 'Уворот на КД — сдвиг на 1 кл. без неуязвимости',
+            moodAfter: this.getAudioMood(),
+          });
+          break;
+        }
+
+        let moved = 0;
+        for (let step = 0; step < 2; step++) {
+          const nx = this.player.x + delta.dx;
+          const ny = this.player.y + delta.dy;
+          const bossHere = this.boss && this.boss.hp > 0 && this.boss.x === nx && this.boss.y === ny;
+          if (!this.isPassable(nx, ny) || bossHere) break;
+          this.player.x = nx;
+          this.player.y = ny;
+          moved++;
+        }
+        this.dodgingThisTick = true;
+        this.dodgeSetThisTick = true;
+        this.player.dodgeCooldown = this.mask === 'tony' ? 1 : 2;
+        this.player.stepsTaken += moved;
+        events.push({
+          type: 'PLAYER_DODGE',
+          line: req.line,
+          fromX,
+          fromY,
+          x: this.player.x,
+          y: this.player.y,
+          dir,
+          label: 'Уворот (i-frames)',
           moodAfter: this.getAudioMood(),
         });
         break;
@@ -1964,6 +2850,15 @@ export class HotlineGameEngine {
       algoContractCompleted: this.isAlgoContractCompleted(),
       lastAlgoPerkMessage: this.lastAlgoPerkMessage,
       totalLocCount: this.totalLocCount,
+      isBossLevel: this.isBossLevel(),
+      boss: this.boss
+        ? {
+            ...this.boss,
+            telegraphCells: this.boss.telegraphCells.map((c) => ({ ...c })),
+            pylons: this.boss.pylons.map((p) => ({ ...p })),
+            turrets: this.boss.turrets.map((t) => ({ ...t })),
+          }
+        : null,
     };
   }
 }

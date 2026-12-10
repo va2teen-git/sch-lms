@@ -43,7 +43,7 @@ export interface StudentHotlineProgressSummary {
 }
 
 const RANK_WEIGHT: Record<string, number> = { S: 4, A: 3, B: 2, C: 1 };
-const TOTAL_CAMPAIGN_LEVELS = 5;
+export const TOTAL_CAMPAIGN_LEVELS = 6;
 
 export function normalizeStudentNameToken(value: string): string {
   return value.trim().replace(/\s+/g, ' ').toLowerCase().replace(/ё/g, 'е');

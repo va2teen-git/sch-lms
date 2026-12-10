@@ -4,7 +4,27 @@ export type CassetteTrackId =
   | 'velvet-wiretap'
   | 'cryo-mainframe'
   | 'red-syndicate'
-  | 'cassette-dawn';
+  | 'cassette-dawn'
+  | 'iron-architect';
+
+export interface BossPhaseVariation {
+  bpm: number;
+  progressionIdx: number;
+  bassPattern: Array<number | null>;
+  arpPattern: Array<number | null>;
+  leadRiff: LeadNoteEvent[];
+  kickPattern: number[];
+  snarePattern: number[];
+  hatPattern: number[];
+  bassCutoffBoost: number;
+  bassDrive: number;
+  arpCutoffBoost: number;
+  arpFmIndexMult: number;
+  leadDrive: number;
+  leadOctaveDouble: boolean;
+  sidechainDepth: number;
+  industrialAccentSteps: number[];
+}
 
 export type TrackSectionKind = 'INTRO' | 'GROOVE' | 'CHORUS' | 'BRIDGE' | 'CLIMAX';
 
@@ -85,6 +105,8 @@ export interface CassetteTrack {
     combatRiff: LeadNoteEvent[];
   };
   drumStyle: TrackDrumStyle;
+  requiresBossUnlock?: boolean;
+  bossPhaseVariations?: Record<1 | 2 | 3, BossPhaseVariation>;
 }
 
 export interface ResolvedBarContext {
@@ -814,9 +836,232 @@ export const CASSETTE_TRACKS: CassetteTrack[] = [
       fillPattern: DEFAULT_FILL,
     },
   },
+  {
+    id: 'iron-architect',
+    number: '07',
+    title: 'ЖЕЛЕЗНЫЙ АРХИТЕКТОР',
+    fullLabel: '07 · ЖЕЛЕЗНЫЙ АРХИТЕКТОР',
+    style: 'Brutal Industrial Cyber-Metal',
+    requiresBossUnlock: true,
+    baseBpm: 152,
+    alertBpmMult: 1.05,
+    combatBpmMult: 1.0,
+    swing: 0.0,
+    totalBars: 40,
+    sections: [
+      { kind: 'INTRO', bars: 4, progressionIdx: 0, energy: 0.88 },
+      { kind: 'GROOVE', bars: 8, progressionIdx: 0, energy: 0.94 },
+      { kind: 'CHORUS', bars: 12, progressionIdx: 1, energy: 0.98 },
+      { kind: 'BRIDGE', bars: 4, progressionIdx: 1, energy: 0.84 },
+      { kind: 'CLIMAX', bars: 12, progressionIdx: 2, energy: 1.0 },
+    ],
+    progressions: [
+      // Progression 0 (Phase 1): D Phrygian industrial stomp (D - Eb - G# - D)
+      [
+        { rootMidi: 26, padChord: [50, 51, 57], arpNotes: [50, 51, 57, 62] },
+        { rootMidi: 27, padChord: [51, 55, 58], arpNotes: [51, 57, 58, 63] },
+        { rootMidi: 32, padChord: [56, 60, 62], arpNotes: [56, 62, 63, 68] },
+        { rootMidi: 26, padChord: [50, 56, 57], arpNotes: [50, 56, 57, 62] },
+      ],
+      // Progression 1 (Phase 2): Tritone armored assault (D - G# - C# - Eb)
+      [
+        { rootMidi: 26, padChord: [50, 56, 62], arpNotes: [50, 56, 62, 63] },
+        { rootMidi: 32, padChord: [56, 62, 68], arpNotes: [56, 62, 63, 68] },
+        { rootMidi: 25, padChord: [49, 55, 61], arpNotes: [49, 55, 61, 62] },
+        { rootMidi: 27, padChord: [51, 57, 63], arpNotes: [51, 57, 62, 63] },
+      ],
+      // Progression 2 (Phase 3): Red Protocol cyber-metal berserk (D - Eb - A - F)
+      [
+        { rootMidi: 26, padChord: [50, 51, 56], arpNotes: [50, 51, 56, 62, 63] },
+        { rootMidi: 27, padChord: [51, 56, 63], arpNotes: [51, 56, 62, 63, 68] },
+        { rootMidi: 33, padChord: [57, 58, 63], arpNotes: [57, 58, 63, 69, 70] },
+        { rootMidi: 29, padChord: [53, 56, 62], arpNotes: [53, 56, 62, 65, 68] },
+      ],
+    ],
+    timbre: {
+      bassCutoff: 720,
+      bassResonance: 7.4,
+      bassDrive: 0.94,
+      padCutoff: 1550,
+      padDetune: 24,
+      arpFmRatio: 3.0,
+      arpFmIndex: 3.8,
+      arpCutoff: 3400,
+      leadWave: 'sawtooth',
+      leadCutoff: 3600,
+      leadDetune: 18,
+      delayFeedback: 0.3,
+    },
+    bassPatterns: {
+      stealth: [0, 0, 12, 0, 0, 1, 12, 0, 0, 0, 6, 12, 0, 1, 6, 12],
+      alert: [0, 0, 12, 1, 0, 12, 0, 6, 0, 0, 12, 1, 6, 12, 1, 0],
+      combat: [0, 12, 0, 1, 0, 12, 6, 12, 0, 12, 1, 6, 0, 12, 6, 1],
+    },
+    arpPatterns: {
+      stealth: [0, 1, 2, 3, 0, 2, 3, 1, 0, 1, 3, 2, 1, 2, 3, 0],
+      alert: [0, 2, 1, 3, 0, 3, 2, 1, 2, 3, 0, 1, 3, 2, 1, 0],
+      combat: [0, 3, 1, 2, 3, 0, 2, 1, 0, 3, 2, 1, 3, 2, 0, 3],
+    },
+    leadPhrases: {
+      chorus: [
+        { step: 0, midi: 62, durSteps: 2, vel: 0.96 },
+        { step: 2, midi: 63, durSteps: 2, vel: 0.94 },
+        { step: 4, midi: 68, durSteps: 4, vel: 1.0 },
+        { step: 8, midi: 62, durSteps: 2, vel: 0.95 },
+        { step: 10, midi: 63, durSteps: 2, vel: 0.95 },
+        { step: 12, midi: 69, durSteps: 4, vel: 1.0 },
+        { step: 16, midi: 68, durSteps: 2, vel: 0.98 },
+        { step: 18, midi: 67, durSteps: 2, vel: 0.94 },
+        { step: 20, midi: 63, durSteps: 4, vel: 0.96 },
+        { step: 24, midi: 62, durSteps: 4, vel: 0.98 },
+        { step: 28, midi: 61, durSteps: 4, vel: 0.95 },
+      ],
+      climax: [
+        { step: 0, midi: 74, durSteps: 2, vel: 1.0 },
+        { step: 2, midi: 75, durSteps: 2, vel: 0.98 },
+        { step: 4, midi: 80, durSteps: 4, vel: 1.0 },
+        { step: 8, midi: 75, durSteps: 2, vel: 0.98 },
+        { step: 10, midi: 74, durSteps: 2, vel: 0.96 },
+        { step: 12, midi: 73, durSteps: 4, vel: 0.98 },
+        { step: 16, midi: 74, durSteps: 2, vel: 1.0 },
+        { step: 18, midi: 75, durSteps: 2, vel: 0.98 },
+        { step: 20, midi: 81, durSteps: 4, vel: 1.0 },
+        { step: 24, midi: 80, durSteps: 4, vel: 1.0 },
+        { step: 28, midi: 75, durSteps: 4, vel: 0.98 },
+      ],
+      combatRiff: [
+        { step: 0, midi: 50, durSteps: 2, vel: 0.98 },
+        { step: 2, midi: 51, durSteps: 2, vel: 0.96 },
+        { step: 4, midi: 56, durSteps: 2, vel: 1.0 },
+        { step: 6, midi: 57, durSteps: 2, vel: 0.98 },
+        { step: 8, midi: 62, durSteps: 4, vel: 1.0 },
+        { step: 12, midi: 56, durSteps: 4, vel: 0.98 },
+        { step: 16, midi: 51, durSteps: 2, vel: 0.96 },
+        { step: 18, midi: 50, durSteps: 2, vel: 0.96 },
+        { step: 20, midi: 55, durSteps: 2, vel: 0.98 },
+        { step: 22, midi: 56, durSteps: 2, vel: 1.0 },
+        { step: 24, midi: 63, durSteps: 4, vel: 1.0 },
+        { step: 28, midi: 56, durSteps: 4, vel: 0.98 },
+      ],
+    },
+    drumStyle: {
+      kickStealth: [1.0, 0, 0, 0.55, 1.0, 0, 0, 0, 1.0, 0, 0, 0.65, 1.0, 0, 0.85, 0],
+      kickAlert: [1.0, 0, 0.55, 0, 1.0, 0, 0, 0.6, 1.0, 0, 0.65, 0, 1.0, 0, 0.88, 0.55],
+      kickCombat: [1.0, 0, 0.72, 0, 1.0, 0, 0.72, 0, 1.0, 0, 0.75, 0.55, 1.0, 0.65, 0.92, 0.68],
+      snareStealth: [0, 0, 0, 0, 1.0, 0, 0, 0.35, 0, 0, 0, 0, 1.0, 0, 0.3, 0],
+      snareAlert: [0, 0, 0, 0, 1.0, 0, 0, 0.48, 0, 0, 0, 0, 1.0, 0, 0.55, 0.45],
+      snareCombat: [0, 0, 0, 0.3, 1.0, 0, 0, 0.52, 0, 0, 0, 0.35, 1.0, 0, 0.68, 0.62],
+      hatStealth: [0.65, 0.35, 0.82, 0.35, 0.65, 0.35, 0.82, 0.4, 0.65, 0.35, 0.82, 0.35, 0.65, 0.35, 0.88, 0.45],
+      hatAlert: [0.78, 0.45, 0.92, 0.48, 0.78, 0.45, 0.92, 0.52, 0.78, 0.45, 0.92, 0.48, 0.78, 0.45, 0.96, 0.58],
+      hatCombat: [0.88, 0.58, 1.0, 0.62, 0.88, 0.58, 1.0, 0.65, 0.88, 0.58, 1.0, 0.65, 0.88, 0.62, 1.0, 0.75],
+      fillPattern: DOUBLE_FILL,
+    },
+    bossPhaseVariations: {
+      1: {
+        bpm: 152,
+        progressionIdx: 0,
+        bassPattern: [0, 0, 12, 0, 0, 1, 12, 0, 0, 0, 6, 12, 0, 1, 6, 12],
+        arpPattern: [0, 1, 2, 3, 0, 2, 3, 1, 0, 1, 3, 2, 1, 2, 3, 0],
+        leadRiff: [
+          { step: 0, midi: 50, durSteps: 2, vel: 0.95 },
+          { step: 2, midi: 51, durSteps: 2, vel: 0.92 },
+          { step: 4, midi: 56, durSteps: 4, vel: 0.98 },
+          { step: 8, midi: 50, durSteps: 2, vel: 0.94 },
+          { step: 10, midi: 51, durSteps: 2, vel: 0.94 },
+          { step: 12, midi: 57, durSteps: 4, vel: 1.0 },
+          { step: 16, midi: 56, durSteps: 2, vel: 0.96 },
+          { step: 18, midi: 51, durSteps: 2, vel: 0.94 },
+          { step: 20, midi: 50, durSteps: 4, vel: 0.98 },
+          { step: 24, midi: 55, durSteps: 4, vel: 0.98 },
+          { step: 28, midi: 49, durSteps: 4, vel: 0.95 },
+        ],
+        kickPattern: [1.0, 0, 0, 0.58, 1.0, 0, 0, 0, 1.0, 0, 0.65, 0, 1.0, 0, 0.82, 0],
+        snarePattern: [0, 0, 0, 0, 1.0, 0, 0, 0.35, 0, 0, 0, 0, 1.0, 0, 0.45, 0],
+        hatPattern: [0.7, 0.4, 0.88, 0.4, 0.7, 0.4, 0.88, 0.45, 0.7, 0.4, 0.88, 0.45, 0.7, 0.42, 0.94, 0.5],
+        bassCutoffBoost: 380,
+        bassDrive: 0.92,
+        arpCutoffBoost: 700,
+        arpFmIndexMult: 1.15,
+        leadDrive: 0.88,
+        leadOctaveDouble: false,
+        sidechainDepth: 0.56,
+        industrialAccentSteps: [4, 12],
+      },
+      2: {
+        bpm: 164,
+        progressionIdx: 1,
+        bassPattern: [0, 12, 0, 1, 6, 12, 0, 12, 0, 12, 1, 6, 0, 12, 6, 1],
+        arpPattern: [0, 2, 3, 1, 0, 3, 2, 1, 2, 3, 0, 1, 3, 2, 1, 0],
+        leadRiff: [
+          { step: 0, midi: 62, durSteps: 2, vel: 0.98 },
+          { step: 2, midi: 68, durSteps: 2, vel: 1.0 },
+          { step: 4, midi: 63, durSteps: 2, vel: 0.96 },
+          { step: 6, midi: 62, durSteps: 2, vel: 0.96 },
+          { step: 8, midi: 69, durSteps: 4, vel: 1.0 },
+          { step: 12, midi: 68, durSteps: 4, vel: 0.98 },
+          { step: 16, midi: 63, durSteps: 2, vel: 0.98 },
+          { step: 18, midi: 68, durSteps: 2, vel: 1.0 },
+          { step: 20, midi: 62, durSteps: 2, vel: 0.96 },
+          { step: 22, midi: 61, durSteps: 2, vel: 0.95 },
+          { step: 24, midi: 68, durSteps: 4, vel: 1.0 },
+          { step: 28, midi: 63, durSteps: 4, vel: 0.98 },
+        ],
+        kickPattern: [1.0, 0, 0.72, 0, 1.0, 0, 0.72, 0, 1.0, 0, 0.78, 0.55, 1.0, 0.65, 0.92, 0.68],
+        snarePattern: [0, 0, 0, 0.35, 1.0, 0, 0, 0.52, 0, 0, 0, 0.35, 1.0, 0, 0.68, 0.6],
+        hatPattern: [0.85, 0.55, 0.98, 0.58, 0.85, 0.55, 0.98, 0.6, 0.85, 0.58, 0.98, 0.62, 0.85, 0.6, 1.0, 0.72],
+        bassCutoffBoost: 620,
+        bassDrive: 0.98,
+        arpCutoffBoost: 1250,
+        arpFmIndexMult: 1.45,
+        leadDrive: 0.95,
+        leadOctaveDouble: false,
+        sidechainDepth: 0.62,
+        industrialAccentSteps: [0, 4, 10, 12],
+      },
+      3: {
+        bpm: 176,
+        progressionIdx: 2,
+        bassPattern: [0, 12, 1, 12, 6, 12, 0, 12, 1, 12, 6, 12, 0, 12, 7, 1],
+        arpPattern: [0, 3, 4, 2, 1, 4, 3, 0, 2, 4, 1, 3, 4, 3, 2, 1],
+        leadRiff: [
+          { step: 0, midi: 74, durSteps: 2, vel: 1.0 },
+          { step: 2, midi: 75, durSteps: 2, vel: 1.0 },
+          { step: 4, midi: 80, durSteps: 2, vel: 1.0 },
+          { step: 6, midi: 75, durSteps: 2, vel: 0.98 },
+          { step: 8, midi: 81, durSteps: 4, vel: 1.0 },
+          { step: 12, midi: 80, durSteps: 2, vel: 1.0 },
+          { step: 14, midi: 75, durSteps: 2, vel: 0.98 },
+          { step: 16, midi: 74, durSteps: 2, vel: 1.0 },
+          { step: 18, midi: 73, durSteps: 2, vel: 0.98 },
+          { step: 20, midi: 74, durSteps: 2, vel: 1.0 },
+          { step: 22, midi: 80, durSteps: 2, vel: 1.0 },
+          { step: 24, midi: 82, durSteps: 4, vel: 1.0 },
+          { step: 28, midi: 75, durSteps: 4, vel: 1.0 },
+        ],
+        kickPattern: [1.0, 0.65, 0.85, 0.65, 1.0, 0.62, 0.88, 0.62, 1.0, 0.68, 0.9, 0.68, 1.0, 0.78, 0.96, 0.82],
+        snarePattern: [0, 0, 0.42, 0, 1.0, 0, 0.45, 0.58, 0, 0, 0.48, 0, 1.0, 0.52, 0.78, 0.72],
+        hatPattern: [0.95, 0.72, 1.0, 0.75, 0.95, 0.72, 1.0, 0.78, 0.95, 0.75, 1.0, 0.8, 0.95, 0.78, 1.0, 0.88],
+        bassCutoffBoost: 900,
+        bassDrive: 1.0,
+        arpCutoffBoost: 1850,
+        arpFmIndexMult: 1.8,
+        leadDrive: 1.0,
+        leadOctaveDouble: true,
+        sidechainDepth: 0.68,
+        industrialAccentSteps: [0, 3, 4, 8, 11, 12, 14],
+      },
+    },
+  },
 ];
 
+export function getAvailableTracks(bossUnlocked: boolean): CassetteTrack[] {
+  return CASSETTE_TRACKS.filter((t) => !t.requiresBossUnlock || bossUnlocked);
+}
+
 export function getTrackForLevel(levelId: number): CassetteTrack {
+  if (levelId >= 6) {
+    return getTrackById('iron-architect');
+  }
   const idx = Math.max(0, Math.min(4, Math.floor(levelId) - 1));
   return CASSETTE_TRACKS[idx] || CASSETTE_TRACKS[0];
 }
